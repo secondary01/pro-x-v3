@@ -67,7 +67,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 import csv
 import io
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 try:
@@ -77,11 +77,29 @@ except ImportError:
     def field_validator(*fields, **kwargs):
         return _pyd_validator(*fields, allow_reuse=True)
 
-BASE_URL = os.getenv("SPEEDZ_BASE_URL", "https://tubesave.in").rstrip("/")
+# SPEEDZ_BASE_URL default removed with the old checker: no code in this
+# app may call tubesave.in anymore. SPEEDZ_API_KEYS is still read
+# harmlessly by get_all_speedz_api_keys() (retired key endpoints only).
 API_KEYS = [x.strip() for x in os.getenv("SPEEDZ_API_KEYS", "").split(",") if x.strip()]
 API_TIMEOUT = float(os.getenv("API_TIMEOUT", "15"))
 MIN_SECONDS_BETWEEN_CHECKS = float(os.getenv("MIN_SECONDS_BETWEEN_CHECKS", "5"))
 ALLOWED_ORIGINS = [x.strip() for x in os.getenv("ALLOWED_ORIGINS", "http://127.0.0.1:8000,http://localhost:8000").split(",") if x.strip()]
+
+# NexChecker replaces the old Speed Check (SPEEDZ/tubesave.in) checker.
+# The vendored engines live in backend/nexchecker/ (see NEXCHECKER_NOTES.md).
+# No check path below may call the SPEEDZ upstream anymore.
+try:
+    from nexchecker import (
+        check_all as _nex_check_all,
+    )
+    from nexchecker import execute_check as _nex_execute_check
+    from nexchecker import list_platforms as _nex_list_platforms
+    from nexchecker import resolve_platform as _nex_resolve_platform
+    _NEX_AVAILABLE = True
+except Exception as _nex_exc:  # pragma: no cover - checker degrades, app stays up
+    _NEX_AVAILABLE = False
+    _nex_check_all = _nex_execute_check = _nex_list_platforms = _nex_resolve_platform = None
+    _nex_import_error = str(_nex_exc)
 
 app = FastAPI(title="PRO X AdvancedPanel API", version="2.0.0", root_path=os.getenv("APP_ROOT_PATH", "").rstrip("/"))
 APP_STARTED_AT = time.monotonic()
@@ -168,8 +186,6 @@ async def _unhandled_exception_handler(request: Request, exc: Exception):
 
 _last_check = defaultdict(float)
 _check_locks = defaultdict(asyncio.Lock)
-_key_index = 0
-_key_last_used = defaultdict(float)
 
 
 DB_PATH = os.getenv("CHECKER_DB_PATH", os.path.join(os.path.dirname(__file__), "checker_cache.db"))
@@ -417,70 +433,23 @@ class CheckRequest(BaseModel):
             raise ValueError("Enter a valid phone number (10–15 digits)")
         return digits
 
-_key_scheduler_lock = asyncio.Lock()
-_key_next_free_at = defaultdict(float)
-
-def get_key():
-    """Synchronous key selector for non-check calls; picks earliest available key."""
-    global _key_index
-    pool = get_all_speedz_api_keys()
-    if not pool:
-        raise HTTPException(503, "API keys are not configured on the server")
-    now = time.monotonic()
-    for _ in range(len(pool)):
-        key = pool[_key_index % len(pool)]
-        _key_index = (_key_index + 1) % len(pool)
-        if now >= _key_next_free_at[key]:
-            _key_next_free_at[key] = now + MIN_SECONDS_BETWEEN_CHECKS
-            return key
-    key = min(pool, key=lambda k: _key_next_free_at[k])
-    return key
-
-async def acquire_api_key_async(exclude_key: str = "") -> str:
-    """
-    Multi-key 5-second slot scheduler:
-    Each API key in the pool is strictly spaced by MIN_SECONDS_BETWEEN_CHECKS (5.05s).
-    With N keys (e.g. 4-5 keys or more), N checks run across N keys every 5 seconds with zero 429s!
-    """
-    pool = [k for k in get_all_speedz_api_keys() if k != exclude_key] or get_all_speedz_api_keys()
-    if not pool:
-        raise HTTPException(503, "API keys are not configured on the server. Add SPEEDZ_API_KEYS in .env or Checker Settings.")
-    cooldown = max(5.05, float(MIN_SECONDS_BETWEEN_CHECKS))
-    async with _key_scheduler_lock:
-        now = time.monotonic()
-        best_key = min(pool, key=lambda k: _key_next_free_at[k])
-        fire_at = max(now, _key_next_free_at[best_key])
-        _key_next_free_at[best_key] = fire_at + cooldown
-        wait_sec = fire_at - now
-    if wait_sec > 0:
-        await asyncio.sleep(wait_sec)
-    return best_key
-
-_SERVICES_CACHE = {"ts": 0.0, "data": None}
-
-async def upstream_get(path: str):
-    if path == "/api/v1/services" and _SERVICES_CACHE["data"] is not None and (time.monotonic() - _SERVICES_CACHE["ts"]) < 600:
-        return _SERVICES_CACHE["data"]
-    key = await acquire_api_key_async()
-    async with httpx.AsyncClient(timeout=API_TIMEOUT) as client:
-        try:
-            response = await client.get(
-                f"{BASE_URL}{path}",
-                headers={"X-API-Key": key, "Accept": "application/json"},
-            )
-        except httpx.HTTPError as exc:
-            raise HTTPException(502, f"Upstream connection failed: {type(exc).__name__}")
-    if response.status_code != 200:
-        raise HTTPException(response.status_code if response.status_code < 500 else 502,
-                            f"Upstream returned HTTP {response.status_code}")
+# --- NexChecker replaced the old Speed Check (SPEEDZ) ---
+# The SPEEDZ key scheduler (get_key / acquire_api_key_async) and the
+# tubesave.in upstream client (upstream_get) were deleted here: no check
+# path may call the old upstream anymore. The old SPEEDZ_API_KEYS env var is
+# still read harmlessly by get_all_speedz_api_keys() (used by the retired
+# key-management endpoints), but it no longer affects any check.
+def _nex_platform_summary() -> dict:
+    """NexChecker readiness for /api/health and /api/checker/saved."""
+    if not _NEX_AVAILABLE:
+        return {"active": 0, "total": 0, "platforms": [],
+                "error": "NexChecker engines failed to import"}
     try:
-        data = response.json()
-        if path == "/api/v1/services":
-            _SERVICES_CACHE["ts"] = time.monotonic()
-            _SERVICES_CACHE["data"] = data
-        return data
-    except ValueError:
-        raise HTTPException(502, "Upstream returned invalid JSON")
+        data = _nex_list_platforms()
+        return {"active": data["active_count"], "total": data["total_count"],
+                "platforms": data["platforms"]}
+    except Exception as exc:
+        return {"active": 0, "total": 0, "platforms": [], "error": str(exc)}
 
 @app.get("/api/audit", dependencies=[Depends(require_dashboard_auth)])
 async def audit_events(limit: int = 100):
@@ -503,10 +472,11 @@ async def health():
             conn.execute("SELECT 1").fetchone()
     except Exception:
         db_ok = False
-    all_keys = get_all_speedz_api_keys()
+    nex = _nex_platform_summary()
     return {"ok": bool(db_ok), "database_ok": db_ok,
-            "api_key_configured": bool(all_keys),
-            "api_keys_count": len(all_keys),
+            "api_key_configured": bool(nex["active"]),
+            "api_keys_count": nex["active"],
+            "nexchecker": {"active_platforms": nex["active"], "total_platforms": nex["total"]},
             "min_seconds_between_checks": MIN_SECONDS_BETWEEN_CHECKS,
             "dashboard_auth_configured": bool(os.getenv("DASHBOARD_TOKEN", "").strip()),
             "worker_running": worker_ok, "worker_leader": bool(_worker_is_leader),
@@ -536,11 +506,20 @@ async def runtime_metrics():
 
 @app.get("/api/me")
 async def account_info():
-    return await upstream_get("/api/v1/me")
+    # The old Speed Check upstream account endpoint is gone with SPEEDZ.
+    # Return local NexChecker status instead (no upstream call).
+    nex = _nex_platform_summary()
+    return {"ok": True, "service": "prox-nexchecker", "checker": "nexchecker",
+            "active_platforms": nex["active"], "total_platforms": nex["total"]}
 
 @app.get("/api/services")
 async def services():
-    return await upstream_get("/api/v1/services")
+    # Checker service list is now the NexChecker platform list (labels the
+    # checker UI renders as tiles / dropdown options).
+    nex = _nex_platform_summary()
+    labels = [p["label"] for p in nex["platforms"]]
+    return {"services": labels, "platforms": nex["platforms"],
+            "active_count": nex["active"], "total_count": nex["total"]}
 
 @app.post("/api/check", dependencies=[Depends(require_dashboard_auth)])
 async def check_number(payload: CheckRequest, request: Request):
@@ -559,63 +538,117 @@ async def check_number(payload: CheckRequest, request: Request):
             cached = cache_get(payload.service, payload.number)
             if cached:
                 return cached
-        return await _check_number_upstream(payload)
+        return await _check_number_nex(payload)
 
-async def _check_number_upstream(payload):
-    pool = get_all_speedz_api_keys()
-    max_attempts = min(max(1, len(pool)), 3)
-    last_key = ""
-    response = None
-    for attempt in range(max_attempts):
-        key = await acquire_api_key_async(exclude_key=last_key if attempt > 0 else "")
-        last_key = key
-        async with httpx.AsyncClient(timeout=API_TIMEOUT) as client:
-            try:
-                response = await client.post(
-                    f"{BASE_URL}/api/v1/check",
-                    headers={"X-API-Key": key, "Content-Type": "application/json"},
-                    json={"service": payload.service, "number": payload.number},
-                )
-            except httpx.HTTPError as exc:
-                if attempt + 1 < max_attempts:
-                    continue
-                raise HTTPException(502, f"Upstream connection failed: {type(exc).__name__}")
-        if response.status_code == 429:
-            # Put this key on full 5.2s cooldown and immediately try the next key in the pool!
-            async with _key_scheduler_lock:
-                _key_next_free_at[key] = max(_key_next_free_at[key], time.monotonic() + max(5.2, MIN_SECONDS_BETWEEN_CHECKS))
-            if attempt + 1 < max_attempts:
-                continue
-            raise HTTPException(429, "Upstream rate limit reached on all keys. Retrying shortly.")
-        break
+async def _check_number_nex(payload):
+    """Single check via the vendored NexChecker engines.
 
-    if response is None or response.status_code != 200:
-        code = response.status_code if response is not None else 502
-        raise HTTPException(code if code < 500 else 502, f"Upstream returned HTTP {code}")
-    try:
-        data = response.json()
-    except ValueError:
-        raise HTTPException(502, "Upstream returned invalid JSON")
-    if not isinstance(data, dict):
-        raise HTTPException(502, "Unexpected upstream response")
-    is_registered = data.get("is_registered") if isinstance(data.get("is_registered"), bool) else None
-    in_database = data.get("in_database") if isinstance(data.get("in_database"), bool) else None
-    if is_registered is True or in_database is True:
-        verdict = "ACTIVE"
-    elif is_registered is False or in_database is False:
-        verdict = "EMPTY"
+    Same request/response shape as the old Speed Check handler
+    ({service, number, verdict ACTIVE/EMPTY/UNKNOWN, operator,
+    is_registered, in_database, cached}) so the checker UI, bulk check,
+    matrix and find-fresh keep working unchanged. Every service the old
+    UI listed now resolves to a NexChecker platform (see registry
+    SERVICE_ALIASES) — a 400 only happens for a genuinely unknown name.
+    Platforms that need setup answer UNKNOWN with a setup_hint instead of
+    a fake verdict.
+    """
+    if not _NEX_AVAILABLE:
+        raise HTTPException(503, "NexChecker engines failed to import on this server")
+    platform = _nex_resolve_platform(payload.service)
+    if platform is None:
+        supported = ", ".join(p["label"] for p in _nex_list_platforms()["platforms"])
+        raise HTTPException(400, f"Unknown checker platform '{payload.service}'. Supported: {supported}")
+    result = await _nex_execute_check(platform, payload.number)
+    status = str(result.get("status", "UNKNOWN")).upper()
+    if status == "REGISTERED" or result.get("registered") is True:
+        verdict, is_registered, in_database = "ACTIVE", True, True
+    elif status == "NOT_REGISTERED" or result.get("fresh") is True:
+        verdict, is_registered, in_database = "EMPTY", False, False
     else:
-        verdict = "UNKNOWN"
-    cache_put(payload.service, payload.number, verdict, data.get("operator"), is_registered, in_database)
-    return {
+        verdict, is_registered, in_database = "UNKNOWN", None, None
+    operator = result.get("operator")
+    if verdict in ("ACTIVE", "EMPTY"):
+        cache_put(payload.service, payload.number, verdict, operator, is_registered, in_database)
+    out = {
         "service": payload.service,
         "number": payload.number,
         "verdict": verdict,
-        "operator": data.get("operator"),
+        "operator": operator,
         "is_registered": is_registered,
         "in_database": in_database,
         "cached": False,
+        "platform": platform,
+        "latency_ms": result.get("latency_ms"),
     }
+    if result.get("detail"):
+        out["detail"] = result["detail"]
+    if verdict == "UNKNOWN":
+        out["detail"] = result.get("error") or result.get("setup_hint") or "Check returned no conclusive verdict"
+        if result.get("setup_hint"):
+            out["setup_hint"] = result["setup_hint"]
+    return out
+
+
+# --- NexChecker API (new routes) ---
+
+class NexCheckRequest(BaseModel):
+    platform: str = Field(default="", max_length=40)
+    phone: str = Field(default="", max_length=20)
+    number: str = Field(default="", max_length=20)
+    service: str = Field(default="", max_length=40)
+    timeout: float = Field(default=25.0, ge=5.0, le=90.0)
+
+class NexCheckAllRequest(BaseModel):
+    phone: str = Field(default="", max_length=20)
+    number: str = Field(default="", max_length=20)
+    timeout: float = Field(default=25.0, ge=5.0, le=90.0)
+
+def _nex_clean_phone(value: str) -> str:
+    digits = re.sub(r"\D", "", str(value or ""))
+    if len(digits) == 12 and digits.startswith("91"):
+        digits = digits[2:]
+    elif len(digits) == 11 and digits.startswith("0"):
+        digits = digits[1:]
+    if len(digits) != 10 or not digits.startswith(("6", "7", "8", "9")):
+        raise HTTPException(400, "Invalid 10-digit Indian mobile number")
+    return digits
+
+@app.get("/api/nex/platforms", dependencies=[Depends(require_dashboard_auth)])
+async def nex_platforms():
+    """List every NexChecker platform with honest active/needs_setup status."""
+    if not _NEX_AVAILABLE:
+        raise HTTPException(503, "NexChecker engines failed to import on this server")
+    return _nex_list_platforms()
+
+@app.post("/api/nex/check", dependencies=[Depends(require_dashboard_auth)])
+async def nex_check(payload: NexCheckRequest):
+    """Single NexChecker check: one platform + one mobile number."""
+    if not _NEX_AVAILABLE:
+        raise HTTPException(503, "NexChecker engines failed to import on this server")
+    key = _nex_resolve_platform(payload.platform or payload.service)
+    if key is None:
+        supported = ", ".join(p["label"] for p in _nex_list_platforms()["platforms"])
+        raise HTTPException(400, f"Unknown platform '{payload.platform or payload.service}'. Supported: {supported}")
+    phone = _nex_clean_phone(payload.phone or payload.number)
+    result = await _nex_execute_check(key, phone)
+    status = str(result.get("status", "UNKNOWN")).upper()
+    return {
+        "success": status in ("REGISTERED", "NOT_REGISTERED"),
+        "platform": key,
+        "phone": phone,
+        "registered": bool(result.get("registered")) or status == "REGISTERED",
+        "fresh": bool(result.get("fresh")) or status == "NOT_REGISTERED",
+        **result,
+    }
+
+@app.post("/api/nex/check-all", dependencies=[Depends(require_dashboard_auth)])
+async def nex_check_all(payload: NexCheckAllRequest):
+    """Check one number against every NexChecker platform in parallel."""
+    if not _NEX_AVAILABLE:
+        raise HTTPException(503, "NexChecker engines failed to import on this server")
+    phone = _nex_clean_phone(payload.phone or payload.number)
+    result = await _nex_check_all(phone, timeout=payload.timeout)
+    return {"success": True, "phone": phone, **result}
 
 
 @app.get("/api/checker/saved")
@@ -645,12 +678,14 @@ async def get_all_saved_checker_results():
             "in_database": None if indb is None else bool(indb),
             "checked_at": at,
         }
-    all_keys = get_all_speedz_api_keys()
+    nex = _nex_platform_summary()
     return {
         "ok": True,
-        "api_keys_count": len(all_keys),
-        "min_seconds_per_key": MIN_SECONDS_BETWEEN_CHECKS,
-        "effective_interval_ms": int(max(600, (5100 / max(1, len(all_keys))))),
+        "api_keys_count": nex["active"],
+        "min_seconds_per_key": 0,
+        "effective_interval_ms": 0,
+        "checker": "nexchecker",
+        "nexchecker": {"active_platforms": nex["active"], "total_platforms": nex["total"]},
         "saved_by_service": dict(by_service),
     }
 
@@ -661,7 +696,9 @@ class ExtraCheckerKeysRequest(BaseModel):
 
 @app.post("/api/checker/keys", dependencies=[Depends(require_dashboard_auth)])
 async def add_extra_checker_api_keys(payload: ExtraCheckerKeysRequest):
-    """Allows adding extra Speedz API keys dynamically from the Checker UI (saved to checker_api_keys.json & SQLite)."""
+    """Retired: Speed Check (SPEEDZ) keys are no longer used — NexChecker
+    needs no keys. Kept only so old clients do not crash; stored keys are
+    never read by any check. See NEXCHECKER_NOTES.md."""
     from datetime import datetime, timezone
     clean_new = [k.strip() for k in payload.keys if k and k.strip()]
     existing_extra = []
@@ -1390,7 +1427,7 @@ async def _stop_firebase_worker():
 @app.get("/")
 async def dashboard():
     # Home page is the original PRO X PANEL dashboard (dashboard.html,
-    # the screenshot UI) — not the /v3 UI. /v3 stays available.
+    # the screenshot UI) — the main and only dashboard.
     return FileResponse(os.path.join(FRONTEND_DIR, "dashboard.html"))
 
 @app.get("/api-check")
@@ -1500,7 +1537,7 @@ async def bulk_check_numbers(payload: BulkCheckRequest):
         else:
             try:
                 req = CheckRequest(service=payload.service, number=num)
-                res = await _check_number_upstream(req)
+                res = await _check_number_nex(req)
             except HTTPException as exc:
                 errors += 1
                 unknown += 1
@@ -1852,7 +1889,7 @@ async def matrix_check_numbers(payload: MatrixCheckRequest):
                 res = cached
             else:
                 try:
-                    res = await _check_number_upstream(CheckRequest(service=svc, number=num))
+                    res = await _check_number_nex(CheckRequest(service=svc, number=num))
                 except HTTPException as exc:
                     res = {"service": svc, "number": num, "verdict": "ERROR", "detail": exc.detail}
             v = res.get("verdict", "UNKNOWN")
@@ -2267,7 +2304,7 @@ async def find_fresh_device_sim(service: str, online_only: bool = True, max_chec
                 if checks_done >= max(1, min(int(max_checks), 20)):
                     continue
                 checks_done += 1
-                res = await _check_number_upstream(CheckRequest(service=clean_svc, number=ph))
+                res = await _check_number_nex(CheckRequest(service=clean_svc, number=ph))
             verdict = res.get("verdict", "UNKNOWN")
             entry = {
                 "service": clean_svc,
@@ -3963,11 +4000,10 @@ async def api_export_firebase_backup(account: str = "1", node: str = "all"):
 
 @app.get("/v3")
 async def serve_dashboard_v3():
-    """PRO X V3 — ultra-advanced dark UI with full device control."""
-    p = Path(FRONTEND_DIR) / "dashboard_v3.html"
-    if p.is_file():
-        return FileResponse(str(p))
-    return FileResponse(os.path.join(FRONTEND_DIR, "dashboard_v2.html"))
+    # /v3 (Command Center UI) is retired from the user-facing flow — the
+    # original dashboard at / is the only dashboard. dashboard_v3.html
+    # stays on disk (other code may reference it) but is no longer served.
+    return RedirectResponse(url="/", status_code=302)
 
 @app.get("/v2")
 async def serve_dashboard_v2():
@@ -5420,20 +5456,26 @@ async def v3_set_device_tag(device_key: str, tag: str):
 
 @app.get("/api/v3/checker/keys-info", dependencies=[Depends(require_dashboard_auth)])
 async def v3_checker_keys_info():
-    """Return current API key pool info without exposing key values."""
-    all_keys = get_all_speedz_api_keys()
-    n = len(all_keys)
+    """Return current checker readiness without exposing key values.
+
+    Speed Check (SPEEDZ) keys are retired — NexChecker needs no per-key
+    pacing. Counts now reflect live NexChecker platforms.
+    """
+    nex = _nex_platform_summary()
+    n = nex["active"]
     return {
         "api_keys_count": n,
-        "effective_interval_ms": int(max(600, 5100 / max(1, n))),
-        "max_parallel_checks": n,
-        "speedz_base_url": os.getenv("SPEEDZ_BASE_URL", ""),
+        "effective_interval_ms": 0,
+        "max_parallel_checks": max(1, n),
+        "checker": "nexchecker",
+        "nexchecker": {"active_platforms": n, "total_platforms": nex["total"]},
     }
 
 
 @app.post("/api/v3/checker/keys", dependencies=[Depends(require_dashboard_auth)])
 async def v3_add_checker_keys(payload: ExtraCheckerKeysRequest):
-    """Add extra Speedz API keys to the pool."""
+    """Retired: Speed Check (SPEEDZ) keys are no longer used — NexChecker
+    needs no keys. Kept only so old clients do not crash."""
     clean = [k.strip() for k in payload.keys if k and k.strip()]
     if not clean:
         raise HTTPException(400, "No valid keys provided")
