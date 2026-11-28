@@ -1,0 +1,34 @@
+services:
+  - type: web
+    name: prox-panel-v3
+    runtime: python
+    buildCommand: pip install -r requirements.txt
+    startCommand: sh render_start.sh
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.0"
+      - key: FIREBASE_POLL_SECONDS
+        value: "20"
+      - key: SMS_RETENTION_DAYS
+        value: "30"
+      - key: RATE_LIMIT_PER_MIN
+        value: "360"
+      - key: ENVIRONMENT
+        value: production
+      - key: DASHBOARD_TOKEN
+        sync: false
+      - key: VIEWER_TOKEN
+        sync: false
+      - key: PROX_CREDENTIAL_ENCRYPTION_KEY
+        generateValue: true
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: TELEGRAM_CHAT_IDS
+        sync: false
+      - key: TELEGRAM_CONTROL_CHAT_IDS
+        sync: false
+      - key: SPEEDZ_API_KEYS
+        sync: false
+      - key: TELEGRAM_SENDER_FILTERS
+        sync: false

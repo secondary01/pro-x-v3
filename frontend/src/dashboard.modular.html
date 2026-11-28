@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1" />
+    <title>PRO X PANEL</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="../assets/css/01-tailwind-core.css">
+<link rel="manifest" href="/manifest.json"/>
+<meta name="theme-color" content="#06080d"/>
+</head>
+
+<body>
+    <div id="root"></div>
+
+<script type="module" src="../assets/js/01-react-dashboard-app.js"></script>
+<link rel="stylesheet" href="../assets/css/02-checker-panel.css">
+<button id="checker-launch" type="button">⌕ &nbsp;Checker</button>
+<div id="checker-overlay" role="dialog" aria-modal="true" aria-label="Checker">
+ <div id="checker-panel"><button class="ck-close" id="checker-close" aria-label="Close">×</button><h2>Checker</h2><div class="sub">Choose how you want to check</div>
+  <div class="ck-tabs"><button class="active" data-view="manual">Manual Check</button><button data-view="auto">Auto Check</button><button data-view="service">Service Check</button></div>
+  <section class="ck-view active" id="ck-manual">
+   <label class="ck-label" for="ck-number">Mobile number</label>
+   <div class="ck-phone-wrap">
+    <span class="ck-phone-prefix">+91</span>
+    <input class="ck-field" id="ck-number" type="tel" inputmode="numeric" autocomplete="tel-national" maxlength="10" placeholder="1234567890">
+    <span class="ck-phone-valid" id="ck-phone-valid" aria-label="Valid number">✓</span>
+    <div class="ck-phone-tools">
+     <button class="ck-phone-tool" id="ck-clear" type="button" aria-label="Clear number">×</button>
+     <button class="ck-phone-tool" id="ck-paste" type="button">▢ Paste</button>
+    </div>
+   </div>
+   <div class="ck-result-card" id="ck-result-card" aria-live="polite">
+    <div class="ck-result-icon" id="ck-result-icon">S</div>
+    <div class="ck-result-copy"><div class="ck-result-name" id="ck-result-name">Service</div><div class="ck-result-number" id="ck-result-number">+91 —</div><div class="ck-result-detail" id="ck-result-detail">Waiting for result</div></div>
+    <div class="ck-result-status" id="ck-result-status">CHECKING</div>
+   </div>
+   <div class="ck-recent-wrap"><div class="ck-recent-title">RECENT</div><div class="ck-recent-list" id="ck-recent-list"><span class="ck-note">Your recent checks will appear here.</span></div></div>
+   <div class="ck-manual-heading">Kiska check karna hai?</div>
+   <div class="ck-service-grid" data-service-grid="manual"></div>
+   <div class="ck-note" id="ck-manual-msg" style="display:none"></div>
+  </section>
+  <section class="ck-view" id="ck-auto">
+   <div class="ck-label">Firebase Auto Check · All connected devices</div>
+   <div class="ck-auto-service-head">
+    <div class="ck-auto-subtitle">Select service to check on every device</div>
+    <div class="ck-auto-service-grid" id="ck-auto-service-grid"><span class="ck-note">Loading services…</span></div>
+    <button class="ck-action" id="ck-firebase-auto-start" type="button" style="width:100%;margin:8px 0">Check selected service on online devices</button>
+   </div>
+   <div id="ck-auto-progress" class="ck-note" role="status" aria-live="polite">Connect Firebase accounts to load all devices.</div>
+   <div id="ck-auto-stats" class="ck-auto-stats"></div>
+   <div id="ck-device-list" class="ck-device-list"></div>
+   <div class="ck-note" id="ck-device-note">Each device is listed dynamically from connected Firebase databases. A green ✓ means registered; a red × means fresh, based on the API response.</div>
+  </section>
+  <section class="ck-view" id="ck-service">
+   <label class="ck-label" for="ck-service-number">Mobile number</label>
+   <input id="ck-service-number" class="ck-number" type="tel" inputmode="numeric" maxlength="14" placeholder="Enter 10-digit mobile number"/>
+   <label class="ck-label">Select service</label>
+   <div class="ck-service-grid" data-service-grid="service"></div>
+   <div class="ck-note" id="ck-service-choice">Choose a service from the tiles above.</div>
+   <div class="ck-note" id="ck-service-msg" style="display:none"></div>
+   <button class="ck-action" id="ck-service-run" type="button" style="width:100%;margin-top:10px">Run Service Check</button>
+  </section>
+  <div class="ck-loading-box" id="ck-loading" role="status" aria-live="polite"><div class="ck-spinner" aria-hidden="true"></div><div class="ck-loading-copy"><h3 id="ck-loading-title">Checking…</h3><div id="ck-loading-meta" class="ck-note"></div><div id="ck-loading-status" class="ck-note">Please wait</div></div><button class="ck-close" id="ck-loading-back" type="button" aria-label="Dismiss" style="margin-left:auto;display:none">×</button></div>
+ </div>
+</div>
+<script src="../assets/js/02-checker-engine.js"></script>
+
+<link rel="stylesheet" href="../assets/css/03-modals-and-filters.css">
+<script src="../assets/js/03-sms-numbers-ping-modal.js"></script>
+
+<script src="../assets/js/04-firebase-backend-sync.js"></script>
+
+
+<script src="../assets/js/05-hlr-telecom-offline.js"></script>
+</body>
+</html>
