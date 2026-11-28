@@ -6,7 +6,8 @@
 PRO_X_BERLIN_ARCHITECT_V12/
 ├── ARCHITECTURE.md                         # Developer architecture & maintenance guide
 ├── README.md                               # Quickstart & deployment guide
-├── scripts/                               # (retired) build_frontend.py was deleted in the pure-HTML rewrite
+├── scripts/
+│   └── build_frontend.py                   # Compiles modular frontend/assets/* -> frontend/dashboard.html
 ├── backend/
 │   ├── app.py                              # FastAPI application entrypoint & router mount
 │   ├── telegram_control.py                 # Telegram Long-Polling Control Bot & Dual-SIM commands
@@ -26,25 +27,23 @@ PRO_X_BERLIN_ARCHITECT_V12/
 └── frontend/
     ├── dashboard.html                      # Production bundle (served at `/` and `/frontend/*`)
     ├── api-check.html                      # Standalone manual number checker page
-    ├── src/                        # (retired) old modular HTML source — removed in the pure-HTML rewrite
+    ├── src/
+    │   └── dashboard.modular.html          # Clean HTML template referencing external CSS/JS modules
     └── assets/
-        └── css/
-            ├── 01-tailwind-core.css        # Base Tailwind & layout styles (kept, unused by templates)
-            ├── 02-checker-panel.css        # Service Checker drawer & tile styles (kept, unused by templates)
-            └── 03-modals-and-filters.css   # All SMS filter bar, All Numbers & Provider modals (kept, unused by templates)
+        ├── css/
+        │   ├── 01-tailwind-core.css        # Base Tailwind & layout styles
+        │   ├── 02-checker-panel.css        # Service Checker drawer & tile styles
+        │   └── 03-modals-and-filters.css   # All SMS filter bar, All Numbers & Provider modals
+        └── js/
+            ├── 01-react-dashboard-app.js   # Core React Virtual Device Fleet & Dual-SIM Drawer UI
+            ├── 02-checker-engine.js        # Manual, Service & Auto-Check client logic
+            ├── 03-sms-numbers-ping-modal.js# All SMS filters, Extracted Numbers & Dual-SIM Ping UI
+            ├── 04-firebase-backend-sync.js # Encrypted Firebase account & starred device sync
+            └── 05-hlr-telecom-offline.js   # Client-side offline HLR operator & circle lookup
 ```
-> PURE-HTML REWRITE (2026-11-28): there is no JavaScript anywhere any more.
-> All pages are rendered server-side by Python (Jinja2 templates in
-> `backend/templates/`), styled by inline CSS in `base.html`. The old
-> `frontend/assets/js/` modules (00–05) and the old `dashboard*.html` files
-> were deleted; a backup lives outside the repo at
-> `~/workspace/pro-x-v3-ultra/pro-x-v3-js-backup/`.
 
 ## 2. How to Edit & Maintain Frontend Modules
 
-1. Edit a template in `backend/templates/` (pure HTML + CSS only — no
-   JavaScript, no inline event handlers, no fetch calls; forms POST and the
-   server re-renders the page).
-2. Edit the matching route/form handler in `backend/app.py` (pure-HTML
-   section, after the old `/` route).
+1. Edit any individual CSS or JS module inside `frontend/assets/css/` or `frontend/assets/js/`.
+2. Run `python3 scripts/build_frontend.py` to re-bundle `frontend/dashboard.html` (or open `frontend/src/dashboard.modular.html` directly during development).
 3. Run `sh backend/ops/run_all_checks.sh` to validate all backend and frontend integration tests.

@@ -135,7 +135,7 @@ def pretty_print(result: dict) -> None:
 # ------------------------------------------------------------
 # Fallback Direct Account Resolver (Auto-Refreshing)
 # ------------------------------------------------------------
-ZOMATO_API_KEY = os.getenv("ZOMATO_API_KEY", "").strip()
+ZOMATO_API_KEY = "7749b19667964b87a3efc739e254ada2"
 ZOMATO_AUTH_CLIENT_ID = "5276d7f1-910b-4243-92ea-d27e758ad02b"
 ZOMATO_APP_CLIENT_ID = "zomato_android_v2"
 REFRESH_URL = "https://accounts.zomato.com/token/refresh"

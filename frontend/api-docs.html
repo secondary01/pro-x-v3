@@ -1,0 +1,1215 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>PRO X PANEL — Developer API Console & Documentation</title>
+  <style>
+    :root {
+      --bg-main: #07080c;
+      --bg-card: #0e1017;
+      --bg-elevated: #141722;
+      --bg-code: #090b10;
+      --border: #222634;
+      --border-accent: rgba(56, 189, 248, 0.35);
+      --text-main: #f1f5f9;
+      --text-muted: #94a3b8;
+      --text-dim: #64748b;
+      --accent-sky: #38bdf8;
+      --accent-emerald: #10b981;
+      --accent-amber: #f59e0b;
+      --accent-rose: #f43f5e;
+      --accent-purple: #a855f7;
+      --shadow: 0 18px 50px rgba(0, 0, 0, 0.55);
+    }
+    html.prox-light-mode {
+      --bg-main: #f4f1ea;
+      --bg-card: #ffffff;
+      --bg-elevated: #f8f6f0;
+      --bg-code: #1e1b4b;
+      --border: #e2dccf;
+      --border-accent: rgba(79, 70, 229, 0.35);
+      --text-main: #18181b;
+      --text-muted: #4b5563;
+      --text-dim: #6b7280;
+      --accent-sky: #0284c7;
+      --accent-emerald: #059669;
+      --accent-amber: #d97706;
+      --accent-rose: #e11d48;
+      --accent-purple: #7c3aed;
+      --shadow: 0 12px 32px rgba(24, 24, 27, 0.08);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg-main);
+      color: var(--text-main);
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      line-height: 1.55;
+      min-height: 100vh;
+      padding-bottom: 60px;
+    }
+    a { color: inherit; text-decoration: none; }
+    html, body { overflow-x: clip; }
+    button, a, input, select, textarea { touch-action: manipulation; }
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background: color-mix(in srgb, var(--bg-card) 92%, transparent);
+      backdrop-filter: blur(14px);
+      transform: translateZ(0);
+      -webkit-transform: translateZ(0);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 18px;
+    }
+    .topbar-inner {
+      max-width: 1280px;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 900;
+      font-size: 18px;
+      letter-spacing: -0.02em;
+    }
+    .brand-logo {
+      width: 32px;
+      height: 32px;
+      border-radius: 9px;
+      overflow: hidden;
+      background: linear-gradient(135deg, #dc2626, #f97316);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .brand-logo img { width: 100%; height: 100%; object-fit: cover; }
+    .brand-pro { color: #38bdf8; }
+    .badge-api {
+      font-size: 10px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: rgba(56, 189, 248, 0.14);
+      color: var(--accent-sky);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+    }
+    .top-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 8px 13px;
+      border-radius: 11px;
+      font-size: 12px;
+      font-weight: 700;
+      border: 1px solid var(--border);
+      background: var(--bg-elevated);
+      color: var(--text-main);
+      cursor: pointer;
+      transition: all 0.16s ease;
+      white-space: nowrap;
+    }
+    .btn:hover { border-color: var(--accent-sky); transform: translateY(-1px); }
+    .btn:active { transform: scale(0.98); }
+    .btn-primary {
+      background: linear-gradient(135deg, #0284c7, #2563eb);
+      color: #fff;
+      border-color: rgba(56, 189, 248, 0.4);
+      box-shadow: 0 6px 20px rgba(2, 132, 199, 0.3);
+    }
+    .btn-emerald {
+      background: rgba(16, 185, 129, 0.15);
+      color: #34d399;
+      border-color: rgba(16, 185, 129, 0.4);
+    }
+    html.prox-light-mode .btn-emerald { color: #047857; background: rgba(16, 185, 129, 0.12); }
+    .btn-amber {
+      background: rgba(245, 158, 11, 0.15);
+      color: #fbbf24;
+      border-color: rgba(245, 158, 11, 0.4);
+    }
+    html.prox-light-mode .btn-amber { color: #b45309; background: rgba(245, 158, 11, 0.14); }
+    .btn-purple {
+      background: rgba(168, 85, 247, 0.15);
+      color: #c084fc;
+      border-color: rgba(168, 85, 247, 0.4);
+    }
+    html.prox-light-mode .btn-purple { color: #6d28d9; background: rgba(168, 85, 247, 0.12); }
+    .container {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 20px 16px;
+    }
+    .hero {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 22px;
+      padding: 24px;
+      box-shadow: var(--shadow);
+      margin-bottom: 20px;
+      position: relative;
+      overflow: hidden;
+    }
+    .hero-grid {
+      display: grid;
+      grid-template-columns: 1.3fr 1fr;
+      gap: 20px;
+      align-items: center;
+    }
+    @media (max-width: 860px) {
+      .hero-grid { grid-template-columns: 1fr; }
+    }
+    .hero h1 {
+      margin: 0 0 8px;
+      font-size: clamp(22px, 3vw, 30px);
+      font-weight: 900;
+      letter-spacing: -0.02em;
+    }
+    .hero p {
+      margin: 0 0 16px;
+      font-size: 13.5px;
+      color: var(--text-muted);
+    }
+    .base-url-box {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--bg-elevated);
+      border: 1.5px solid var(--border-accent);
+      border-radius: 14px;
+      padding: 8px 12px;
+      margin-bottom: 14px;
+      flex-wrap: wrap;
+    }
+    .base-url-label {
+      font-size: 10px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--accent-sky);
+      padding: 4px 8px;
+      border-radius: 7px;
+      background: rgba(56, 189, 248, 0.12);
+    }
+    .base-url-input {
+      flex: 1;
+      min-width: 200px;
+      background: transparent;
+      border: 0;
+      color: var(--text-main);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 13px;
+      font-weight: 700;
+      outline: none;
+    }
+    .download-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 10px;
+    }
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
+      gap: 10px;
+    }
+    .stat-card {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 12px 14px;
+    }
+    .stat-label {
+      font-size: 10px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-dim);
+      margin-bottom: 4px;
+    }
+    .stat-val {
+      font-size: 22px;
+      font-weight: 900;
+      font-family: ui-monospace, SFMono-Regular, monospace;
+    }
+    .section-title {
+      font-size: 17px;
+      font-weight: 800;
+      margin: 26px 0 12px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .quick-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+      gap: 12px;
+      margin-bottom: 24px;
+    }
+    @media (max-width: 480px) {
+      .quick-grid { grid-template-columns: 1fr; }
+    }
+    .quick-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 15px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      box-shadow: var(--shadow);
+    }
+    .quick-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .method-badge {
+      font-size: 10px;
+      font-weight: 900;
+      padding: 3px 8px;
+      border-radius: 6px;
+      font-family: ui-monospace, monospace;
+      text-transform: uppercase;
+    }
+    .method-get { background: rgba(16, 185, 129, 0.16); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.35); }
+    .method-post { background: rgba(245, 158, 11, 0.16); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.35); }
+    html.prox-light-mode .method-get { color: #047857; }
+    html.prox-light-mode .method-post { color: #b45309; }
+    .url-code {
+      background: var(--bg-code);
+      color: #e2e8f0;
+      padding: 10px 12px;
+      border-radius: 10px;
+      font-family: ui-monospace, SFMono-Regular, monospace;
+      font-size: 12px;
+      overflow-x: auto;
+      white-space: nowrap;
+      border: 1px solid rgba(255,255,255,0.07);
+    }
+    .playground {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 20px;
+      box-shadow: var(--shadow);
+      margin-bottom: 26px;
+    }
+    .play-controls {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .field label {
+      display: block;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--text-muted);
+      margin-bottom: 5px;
+    }
+    .field input, .field select {
+      width: 100%;
+      padding: 9px 11px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--bg-elevated);
+      color: var(--text-main);
+      font-size: 12.5px;
+      outline: none;
+    }
+    .field input:focus, .field select:focus { border-color: var(--accent-sky); }
+    .play-output {
+      background: var(--bg-code);
+      color: #a7f3d0;
+      border-radius: 14px;
+      padding: 14px;
+      font-family: ui-monospace, SFMono-Regular, monospace;
+      font-size: 12px;
+      max-height: 390px;
+      overflow: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .doc-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 20px;
+      margin-bottom: 18px;
+      box-shadow: var(--shadow);
+    }
+    .doc-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 12px;
+      margin-bottom: 14px;
+    }
+    .doc-path {
+      font-family: ui-monospace, SFMono-Regular, monospace;
+      font-size: 14px;
+      font-weight: 800;
+      color: var(--accent-sky);
+    }
+    .param-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12.5px;
+      margin: 10px 0 16px;
+    }
+    .param-table th, .param-table td {
+      text-align: left;
+      padding: 9px 10px;
+      border-bottom: 1px solid var(--border);
+    }
+    .param-table th {
+      font-size: 10.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-dim);
+      background: var(--bg-elevated);
+    }
+    .param-name {
+      font-family: ui-monospace, monospace;
+      font-weight: 700;
+      color: var(--accent-amber);
+    }
+    .code-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+    }
+    @media (max-width: 860px) {
+      .code-grid { grid-template-columns: 1fr; }
+    }
+    .code-block {
+      background: var(--bg-code);
+      color: #f8fafc;
+      border-radius: 12px;
+      padding: 13px;
+      font-family: ui-monospace, SFMono-Regular, monospace;
+      font-size: 11.5px;
+      overflow-x: auto;
+      white-space: pre;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      position: relative;
+    }
+    .code-block-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 8px;
+      font-size: 11px;
+      font-weight: 700;
+      color: #94a3b8;
+    }
+    .toast {
+      position: fixed;
+      bottom: 22px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #10b981;
+      color: #052e16;
+      font-weight: 800;
+      font-size: 13px;
+      padding: 10px 18px;
+      border-radius: 999px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.4);
+      z-index: 100;
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-logo">
+          <img src="https://i.ibb.co/fzBPJPjW/7517503-E-BFF5-4186-B64-A-C9-E2-DA45-C6-DA.png" alt="PRO X">
+        </div>
+        <span><span class="brand-pro">PRO X</span> PANEL</span>
+        <span class="badge-api">Developer API v2.0</span>
+      </div>
+      <div class="top-actions">
+        <button class="btn btn-amber" id="btn-toggle-connect" title="Connect or Paste Firebase URLs directly to API Server">
+          ⚡ Connect DB
+        </button>
+        <button class="btn btn-emerald" id="btn-sync-browser" title="Sync Browser Saved Firebase Accounts to API Server">
+          🔄 Sync Accounts (<span id="local-acc-count">0</span>)
+        </button>
+        <a class="btn btn-primary" id="top-dl-md" href="/api/docs/download?format=md" download="PRO_X_PANEL_API_DOCUMENTATION.md">
+          📥 Download Documentation (.MD)
+        </a>
+        <a class="btn btn-amber" id="top-dl-py" href="/api/docs/download?format=py" download="prox_api_client.py">
+          🐍 Python SDK (.PY)
+        </a>
+        <button class="btn" id="btn-theme-toggle" title="Toggle Dark / Light Mode">☀️ Light</button>
+        <a class="btn" href="/">← Back to Dashboard</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- HERO + BASE URL + DOWNLOADS + LIVE STATS -->
+    <section class="hero">
+      <div class="hero-grid">
+        <div>
+          <h1>⚡ PRO X PANEL — Direct Developer API</h1>
+          <p>
+            Apne Python scripts, bots, ya external projects me <strong>All Numbers</strong>, <strong>All SMS (with Auto-OTP)</strong>, <strong>Instant Latest OTP</strong>, aur <strong>Online Devices</strong> seedha Base URL se fetch karo. Niche aapka live Base URL aur 1-click documentation download buttons hain:
+          </p>
+          <div class="base-url-box">
+            <span class="base-url-label">BASE URL</span>
+            <input id="base-url-input" class="base-url-input" type="text" value="" aria-label="API Base URL">
+            <button class="btn btn-emerald" id="btn-copy-base">📋 Copy Base URL</button>
+          </div>
+          <div class="download-strip">
+            <a class="btn btn-primary" id="hero-dl-md" href="/api/docs/download?format=md" download="PRO_X_PANEL_API_DOCUMENTATION.md">
+              📥 Download Full Docs (.MD)
+            </a>
+            <a class="btn btn-emerald" id="hero-dl-html" href="/api/docs/download?format=html" download="PRO_X_PANEL_API_DOCUMENTATION.html">
+              🌐 Download Offline Docs (.HTML)
+            </a>
+            <a class="btn btn-amber" id="hero-dl-py" href="/api/docs/download?format=py" download="prox_api_client.py">
+              🐍 Download Python Script (prox_api_client.py)
+            </a>
+            <a class="btn btn-purple" id="hero-dl-json" href="/api/docs/download?format=json" download="PRO_X_PANEL_OPENAPI.json">
+              📦 Download OpenAPI (.JSON)
+            </a>
+          </div>
+        </div>
+
+        <div class="stats-grid">
+          <div class="stat-card">
+            <div class="stat-label">Firebase DBs</div>
+            <div class="stat-val" id="st-accounts" style="color:var(--accent-sky)">—</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">Total Devices</div>
+            <div class="stat-val" id="st-devices">—</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">Online Devices</div>
+            <div class="stat-val" id="st-online" style="color:var(--accent-emerald)">—</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">All Numbers</div>
+            <div class="stat-val" id="st-numbers" style="color:var(--accent-amber)">—</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">Verified SIMs</div>
+            <div class="stat-val" id="st-verified" style="color:var(--accent-emerald)">—</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">Loaded SMS</div>
+            <div class="stat-val" id="st-sms" style="color:var(--accent-purple)">—</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- QUICK CONNECT FIREBASE DB PANEL (Shown automatically when 0 DBs connected) -->
+    <section id="quick-connect-panel" style="display:none;margin-top:16px;padding:18px 20px;border-radius:16px;border:1px solid rgba(245,158,11,0.45);background:linear-gradient(135deg,rgba(245,158,11,0.10),rgba(16,185,129,0.06));">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px;">
+        <div>
+          <strong style="font-size:15px;color:var(--accent-amber);">⚡ API Server Me Abhi 0 Firebase DB Connected Hai</strong>
+          <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">
+            Render restart hone par ya naye browser me server list khali ho jati hai. Neeche apna Firebase URL paste karke <strong>Connect &amp; Sync</strong> dabao — turant <code>/api/all-numbers</code> aur <code>/api/all-sms</code> chalne lagenge!
+          </div>
+        </div>
+        <button class="btn" id="btn-close-connect" style="padding:6px 10px;font-size:12px;">✕ Hide</button>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr auto;gap:10px;align-items:start;">
+        <textarea id="quick-connect-urls" rows="3" placeholder="https://your-project-default-rtdb.firebaseio.com&#10;https://second-db.firebaseio.com|optional_auth_key" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--border);background:var(--bg-card);color:var(--text-main);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;resize:vertical;"></textarea>
+        <div style="display:flex;flex-direction:column;gap:8px;">
+          <button class="btn btn-emerald" id="btn-quick-connect" style="white-space:nowrap;">⚡ Connect &amp; Sync to API</button>
+          <a class="btn" href="/bulk" style="text-align:center;white-space:nowrap;">📦 Open Bulk Studio</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- MOST USED DIRECT ENDPOINTS (ALL NUMBERS & ALL SMS) -->
+    <div class="section-title">🔥 Sabse Zyada Kaam Aane Wale Direct Endpoints (1-Click Copy & Open)</div>
+    <div class="quick-grid">
+      <div class="quick-card">
+        <div class="quick-head">
+          <strong>1. All Numbers (JSON Array + Device Info)</strong>
+          <span class="method-badge method-get">GET</span>
+        </div>
+        <div class="url-code" data-rel="/api/all-numbers"></div>
+        <div style="font-size:12px;color:var(--text-muted)">
+          Sare connected Firebase accounts ke verified SIM numbers, device numbers, aur SMS numbers ek sath JSON me deta hai.
+        </div>
+        <div style="display:flex;gap:8px;margin-top:auto">
+          <button class="btn btn-emerald" data-copy-rel="/api/all-numbers">📋 Copy URL</button>
+          <button class="btn btn-primary" data-test-rel="/api/all-numbers">🚀 Test Live</button>
+          <a class="btn" data-open-rel="/api/all-numbers" target="_blank">↗ Open JSON</a>
+        </div>
+      </div>
+
+      <div class="quick-card">
+        <div class="quick-head">
+          <strong>2. All Numbers — Plain Text (1 Line = 1 Number)</strong>
+          <span class="method-badge method-get">GET</span>
+        </div>
+        <div class="url-code" data-rel="/api/all-numbers?format=txt"></div>
+        <div style="font-size:12px;color:var(--text-muted)">
+          Seedha 10-digit numbers line-by-line plain text me deta hai — Python me <code>.text.splitlines()</code> ke liye best!
+        </div>
+        <div style="display:flex;gap:8px;margin-top:auto">
+          <button class="btn btn-emerald" data-copy-rel="/api/all-numbers?format=txt">📋 Copy URL</button>
+          <button class="btn btn-primary" data-test-rel="/api/all-numbers?format=txt">🚀 Test Live</button>
+          <a class="btn" data-open-rel="/api/all-numbers?format=txt" target="_blank">↗ Open TXT</a>
+        </div>
+      </div>
+
+      <div class="quick-card">
+        <div class="quick-head">
+          <strong>3. Only Verified Online SIM Numbers</strong>
+          <span class="method-badge method-get">GET</span>
+        </div>
+        <div class="url-code" data-rel="/api/all-numbers?type=verified&online_only=true"></div>
+        <div style="font-size:12px;color:var(--text-muted)">
+          Sirf un devices ke numbers deta hai jo abhi <strong>Online</strong> hain aur jinka SIM 0 / SIM 1 SMS se verified hai.
+        </div>
+        <div style="display:flex;gap:8px;margin-top:auto">
+          <button class="btn btn-emerald" data-copy-rel="/api/all-numbers?type=verified&online_only=true">📋 Copy URL</button>
+          <button class="btn btn-primary" data-test-rel="/api/all-numbers?type=verified&online_only=true">🚀 Test Live</button>
+          <a class="btn" data-open-rel="/api/all-numbers?type=verified&online_only=true" target="_blank">↗ Open JSON</a>
+        </div>
+      </div>
+
+      <div class="quick-card">
+        <div class="quick-head">
+          <strong>4. All SMS (Auto-Extracted OTP + Sender + Phone)</strong>
+          <span class="method-badge method-get">GET</span>
+        </div>
+        <div class="url-code" data-rel="/api/all-sms?limit=200"></div>
+        <div style="font-size:12px;color:var(--text-muted)">
+          Sare devices ke latest SMS messages unke auto-extracted <code>otp</code>, <code>sender</code>, <code>device_phone</code>, aur timestamp ke sath deta hai.
+        </div>
+        <div style="display:flex;gap:8px;margin-top:auto">
+          <button class="btn btn-emerald" data-copy-rel="/api/all-sms?limit=200">📋 Copy URL</button>
+          <button class="btn btn-primary" data-test-rel="/api/all-sms?limit=200">🚀 Test Live</button>
+          <a class="btn" data-open-rel="/api/all-sms?limit=200" target="_blank">↗ Open JSON</a>
+        </div>
+      </div>
+
+      <div class="quick-card">
+        <div class="quick-head">
+          <strong>5. Only OTP SMS Messages (Filtered by Provider/Number)</strong>
+          <span class="method-badge method-get">GET</span>
+        </div>
+        <div class="url-code" data-rel="/api/all-sms?otp_only=true&limit=100"></div>
+        <div style="font-size:12px;color:var(--text-muted)">
+          Faltu promotional SMS hata kar sirf wo SMS deta hai jinme 4–8 digit ka valid <strong>OTP</strong> mila hai.
+        </div>
+        <div style="display:flex;gap:8px;margin-top:auto">
+          <button class="btn btn-emerald" data-copy-rel="/api/all-sms?otp_only=true&limit=100">📋 Copy URL</button>
+          <button class="btn btn-primary" data-test-rel="/api/all-sms?otp_only=true&limit=100">🚀 Test Live</button>
+          <a class="btn" data-open-rel="/api/all-sms?otp_only=true&limit=100" target="_blank">↗ Open JSON</a>
+        </div>
+      </div>
+
+      <div class="quick-card">
+        <div class="quick-head">
+          <strong>6. Instant Latest OTP Grabber (For Python OTP Bots)</strong>
+          <span class="method-badge method-get">GET</span>
+        </div>
+        <div class="url-code" data-rel="/api/latest-otp"></div>
+        <div style="font-size:12px;color:var(--text-muted)">
+          Kisi specific <code>?number=9876543210</code> ya <code>?provider=BGCITY</code> ka sabse naya OTP seedha <code>{"otp": "713325"}</code> me deta hai!
+        </div>
+        <div style="display:flex;gap:8px;margin-top:auto">
+          <button class="btn btn-emerald" data-copy-rel="/api/latest-otp">📋 Copy URL</button>
+          <button class="btn btn-primary" data-test-rel="/api/latest-otp">🚀 Test Live</button>
+          <a class="btn" data-open-rel="/api/latest-otp" target="_blank">↗ Open JSON</a>
+        </div>
+      </div>
+    </div>
+
+    <!-- LIVE INTERACTIVE PLAYGROUND -->
+    <div class="section-title">🧪 Interactive Live API Tester (Yahin Test Karke Dekho Data Kaise Aata Hai)</div>
+    <section class="playground">
+      <div class="play-controls">
+        <div class="field">
+          <label for="pg-endpoint">Select Endpoint</label>
+          <select id="pg-endpoint">
+            <option value="/api/all-numbers">GET /api/all-numbers (All Numbers)</option>
+            <option value="/api/fresh-numbers">GET /api/fresh-numbers (Fresh Unused Numbers by Provider)</option>
+            <option value="/api/all-sms">GET /api/all-sms (All SMS + OTPs)</option>
+            <option value="/api/latest-otp">GET /api/latest-otp (Latest Single OTP)</option>
+            <option value="/api/devices">GET /api/devices (All Virtual Devices)</option>
+            <option value="/api/v1/overview">GET /api/v1/overview (Fleet Summary)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="pg-account">Account Slot (`account`)</label>
+          <input id="pg-account" type="text" placeholder="all, 1, 2, or host" value="all">
+        </div>
+        <div class="field">
+          <label for="pg-type">Number Type (`type`)</label>
+          <select id="pg-type">
+            <option value="all">all (Verified + Device + SMS)</option>
+            <option value="verified">verified (Only Verified SIM 0 & 1)</option>
+            <option value="device">device (Device SIMs only)</option>
+            <option value="sms">sms (From SMS only)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="pg-provider">Provider / Sender (`provider`)</label>
+          <input id="pg-provider" type="text" placeholder="e.g. BGCITY, PVRCIN, JIO">
+        </div>
+        <div class="field">
+          <label for="pg-number">Phone / Device ID (`number`)</label>
+          <input id="pg-number" type="text" placeholder="e.g. 9876543210">
+        </div>
+        <div class="field">
+          <label for="pg-flags">Filters</label>
+          <select id="pg-flags">
+            <option value="">Default (All)</option>
+            <option value="online_only=true">Only Online Devices (online_only=true)</option>
+            <option value="otp_only=true">Only OTP SMS (otp_only=true)</option>
+            <option value="online_only=true&otp_only=true">Online + OTP Only</option>
+            <option value="format=txt">Plain Text Format (format=txt)</option>
+          </select>
+        </div>
+      </div>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px">
+        <div class="url-code" id="pg-built-url" style="flex:1;min-width:240px">/api/all-numbers</div>
+        <div style="display:flex;gap:8px">
+          <button class="btn btn-primary" id="pg-run-btn">🚀 Run Live Request</button>
+          <button class="btn btn-emerald" id="pg-copy-url">📋 Copy Request URL</button>
+          <button class="btn" id="pg-copy-out">📄 Copy Output</button>
+        </div>
+      </div>
+      <div class="play-output" id="pg-output">Click "🚀 Run Live Request" or any "Test Live" button above to inspect live API data...</div>
+    </section>
+
+    <!-- FULL DETAILED DOCUMENTATION -->
+    <div class="section-title">📚 Complete Endpoint Reference & Code Examples (Data Kaise Aayega & Kaise Use Karein)</div>
+
+    <!-- DOC 1: ALL NUMBERS -->
+    <article class="doc-card">
+      <div class="doc-header">
+        <div>
+          <span class="method-badge method-get">GET</span>
+          <span class="doc-path">/api/all-numbers</span>
+          <span style="font-size:12px;color:var(--text-dim);margin-left:8px">(Alias: <code>/api/v1/numbers</code>)</span>
+        </div>
+        <button class="btn btn-emerald" data-copy-rel="/api/all-numbers">📋 Copy Endpoint URL</button>
+      </div>
+      <p style="font-size:13px;color:var(--text-muted);margin-top:0">
+        Ye endpoint aapke sare connected Firebase accounts (ya kisi specific account <code>?account=1</code>) ke <strong>All Numbers</strong> nikal kar deta hai. Isme <code>numbers</code> array me seedha 10-digit numbers milte hain, <code>verified_numbers</code> me SIM 0 aur SIM 1 ke SMS-verified numbers milte hain, aur <code>items</code> me har number ka device ID, online status, aur source milta hai.
+      </p>
+      <table class="param-table">
+        <thead>
+          <tr><th>Query Parameter</th><th>Values / Default</th><th>Kya Kaam Karta Hai (Description)</th></tr>
+        </thead>
+        <tbody>
+          <tr><td class="param-name">type</td><td><code>all</code> (default), <code>verified</code>, <code>device</code>, <code>sms</code></td><td><code>all</code> = sare numbers; <code>verified</code> = sirf SMS verified SIM 0 & 1; <code>device</code> = device SIM slots; <code>sms</code> = SMS ke andar mile numbers.</td></tr>
+          <tr><td class="param-name">online_only</td><td><code>false</code> (default), <code>true</code></td><td>Agar <code>true</code> karoge to sirf <strong>Online</strong> devices ke numbers aayenge.</td></tr>
+          <tr><td class="param-name">account</td><td><code>all</code> (default), <code>1</code>, <code>2</code>, <code>3</code>...</td><td>Specific Firebase account slot (jaise <code>/1</code> ya <code>/2</code>) ke numbers lene ke liye.</td></tr>
+          <tr><td class="param-name">format</td><td><code>json</code> (default), <code>txt</code>, <code>csv</code></td><td><code>txt</code> dene par har line me 1 number plain text me aayega; <code>csv</code> se Excel/CSV file download hogi.</td></tr>
+          <tr><td class="param-name">firebase_url</td><td>Optional URL (+ <code>firebase_key=123</code>)</td><td>Bina dashboard me save kiye kisi bhi Firebase URL se direct numbers nikalne ke liye.</td></tr>
+        </tbody>
+      </table>
+      <div class="code-grid">
+        <div>
+          <div class="code-block-header"><span>🐍 Python Example (Direct URL + Custom User-Agent)</span></div>
+          <div class="code-block" data-code-template="python-numbers"></div>
+        </div>
+        <div>
+          <div class="code-block-header"><span>📦 JSON Response Format (Data Aisa Milega)</span></div>
+          <div class="code-block">{
+  "ok": true,
+  "total": 2,
+  "counts": {
+    "all_unique": 2,
+    "verified_sims": 2,
+    "device_sims": 2,
+    "sms_extracted": 0
+  },
+  "numbers": [
+    "9905874062",
+    "8271245582"
+  ],
+  "numbers_with_91": [
+    "+919905874062",
+    "+918271245582"
+  ],
+  "verified_numbers": [
+    {
+      "number": "9905874062",
+      "sim_slot": 0,
+      "device_id": "a7f95d3513369081",
+      "device_name": "RMX3231",
+      "online": true,
+      "account_slot": 1
+    }
+  ]
+}</div>
+        </div>
+      </div>
+    </article>
+
+    <!-- DOC 2: ALL SMS -->
+    <article class="doc-card">
+      <div class="doc-header">
+        <div>
+          <span class="method-badge method-get">GET</span>
+          <span class="doc-path">/api/all-sms</span>
+          <span style="font-size:12px;color:var(--text-dim);margin-left:8px">(Alias: <code>/api/v1/sms</code>)</span>
+        </div>
+        <button class="btn btn-emerald" data-copy-rel="/api/all-sms">📋 Copy Endpoint URL</button>
+      </div>
+      <p style="font-size:13px;color:var(--text-muted);margin-top:0">
+        Ye endpoint sare devices ke <strong>All SMS</strong> newest-first order me deta hai. Har message ke andar server khud <strong>4–8 digit OTP</strong> nikal kar <code>"otp": "713325"</code> field me rakh deta hai, aur sath me device ka verified number (<code>device_phone</code>, <code>sim0_phone</code>, <code>sim1_phone</code>) bhi deta hai!
+      </p>
+      <table class="param-table">
+        <thead>
+          <tr><th>Query Parameter</th><th>Values / Default</th><th>Kya Kaam Karta Hai (Description)</th></tr>
+        </thead>
+        <tbody>
+          <tr><td class="param-name">otp_only</td><td><code>false</code> (default), <code>true</code></td><td><code>true</code> karne par sirf wo SMS aayenge jinme OTP code mojud hai.</td></tr>
+          <tr><td class="param-name">provider / sender</td><td>e.g. <code>BGCITY</code>, <code>PVRCIN</code>, <code>AIRTEL</code></td><td>Sender ID ya company/provider ke naam se SMS filter karne ke liye.</td></tr>
+          <tr><td class="param-name">number / phone</td><td>e.g. <code>9905874062</code></td><td>Kisi specific mobile number (device SIM ya SMS body) ke sare SMS dekhne ke liye.</td></tr>
+          <tr><td class="param-name">q / key</td><td>e.g. <code>OTP</code>, <code>register</code>, <code>credited</code></td><td>SMS message text ke andar koi bhi word search karne ke liye.</td></tr>
+          <tr><td class="param-name">device_id</td><td>e.g. <code>a7f95d3513369081</code></td><td>Kisi ek specific virtual device ke SMS nikalne ke liye.</td></tr>
+          <tr><td class="param-name">account</td><td><code>all</code> (default), <code>1</code>, <code>2</code>...</td><td>Specific Firebase account slot ke SMS filter karne ke liye.</td></tr>
+          <tr><td class="param-name">limit</td><td><code>200</code> (default, max <code>5000</code>)</td><td>Kitne latest SMS messages return karne hain.</td></tr>
+        </tbody>
+      </table>
+      <div class="code-grid">
+        <div>
+          <div class="code-block-header"><span>🐍 Python Example (Fetch All SMS & OTPs)</span></div>
+          <div class="code-block" data-code-template="python-sms"></div>
+        </div>
+        <div>
+          <div class="code-block-header"><span>📦 JSON Response Format (Data Aisa Milega)</span></div>
+          <div class="code-block">{
+  "ok": true,
+  "total": 1,
+  "otp_count": 1,
+  "messages": [
+    {
+      "device_id": "a7f95d3513369081",
+      "device_name": "RMX3231",
+      "online": true,
+      "device_phone": "9905874062",
+      "sim0_phone": "9905874062",
+      "sim1_phone": "",
+      "sender": "AX-PVRCIN-S",
+      "body": "PVR Your OTP is 713325",
+      "otp": "713325",
+      "is_otp": true,
+      "is_bank": false,
+      "timestamp": "07:53 am | 16-11-2026",
+      "account_slot": 1
+    }
+  ]
+}</div>
+        </div>
+      </div>
+    </article>
+
+    <!-- DOC 3: LATEST OTP -->
+    <article class="doc-card">
+      <div class="doc-header">
+        <div>
+          <span class="method-badge method-get">GET</span>
+          <span class="doc-path">/api/latest-otp</span>
+          <span style="font-size:12px;color:var(--text-dim);margin-left:8px">(Alias: <code>/api/v1/otp/latest</code>)</span>
+        </div>
+        <button class="btn btn-emerald" data-copy-rel="/api/latest-otp">📋 Copy Endpoint URL</button>
+      </div>
+      <p style="font-size:13px;color:var(--text-muted);margin-top:0">
+        Automation scripts ke liye special endpoint: aapko pura SMS array parse karne ki zaroorat nahi hai—bas <code>?number=9905874062&provider=BGCITY</code> bhejo aur seedha sabse naya <code>otp</code> string le lo!
+      </p>
+      <div class="code-grid">
+        <div>
+          <div class="code-block-header"><span>🐍 Python Auto-OTP Polling Example</span></div>
+          <div class="code-block" data-code-template="python-otp"></div>
+        </div>
+        <div>
+          <div class="code-block-header"><span>📦 JSON Response Format</span></div>
+          <div class="code-block">{
+  "ok": true,
+  "found": true,
+  "otp": "239004",
+  "sender": "VK-BGCITY-T",
+  "body": "Your OTP to register is 239004. Team BigCity",
+  "device_id": "18ec3d9fffab362b",
+  "device_phone": "9099411719",
+  "timestamp": "12:09 am | 16-11-2026"
+}</div>
+        </div>
+      </div>
+    </article>
+
+    <!-- DOC 4: ALL DEVICES & SEND SMS -->
+    <article class="doc-card">
+      <div class="doc-header">
+        <div>
+          <span class="method-badge method-get">GET</span>
+          <span class="doc-path">/api/devices</span>
+          <span style="margin:0 8px;color:var(--text-dim)">&amp;</span>
+          <span class="method-badge method-post">POST / GET</span>
+          <span class="doc-path">/api/send-sms</span>
+        </div>
+        <button class="btn btn-emerald" data-copy-rel="/api/devices">📋 Copy Devices URL</button>
+      </div>
+      <p style="font-size:13px;color:var(--text-muted);margin-top:0">
+        <code>/api/devices</code> se sare virtual devices (Online status, Battery %, SIM 0 & SIM 1 verified numbers) milte hain, aur <code>/api/send-sms</code> se aap kisi bhi device ke SIM 0 (<code>sim_slot=0</code>) ya SIM 1 (<code>sim_slot=1</code>) se SMS bhej sakte ho.
+      </p>
+      <div class="code-grid">
+        <div>
+          <div class="code-block-header"><span>🐍 Python Send SMS via Virtual Device</span></div>
+          <div class="code-block" data-code-template="python-send"></div>
+        </div>
+        <div>
+          <div class="code-block-header"><span>⚡ Bulk Connect Firebase URLs via API (Default Key: 123)</span></div>
+          <div class="code-block" data-code-template="python-bulk"></div>
+        </div>
+      </div>
+    </article>
+  </main>
+
+  <div class="toast" id="toast">Copied!</div>
+
+  <script>
+    (() => {
+      const $ = id => document.getElementById(id);
+      const showToast = (msg) => {
+        const t = $('toast');
+        t.textContent = msg;
+        t.style.display = 'block';
+        clearTimeout(window.__toastTimer);
+        window.__toastTimer = setTimeout(() => { t.style.display = 'none'; }, 2400);
+      };
+
+      const copyText = async (text) => {
+        try {
+          await navigator.clipboard.writeText(text);
+          showToast('Copied to clipboard ✓');
+        } catch {
+          const ta = document.createElement('textarea');
+          ta.value = text;
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand('copy');
+          ta.remove();
+          showToast('Copied ✓');
+        }
+      };
+
+      // Theme sync with main dashboard
+      const applyTheme = (mode) => {
+        if (mode === 'light') {
+          document.documentElement.classList.add('prox-light-mode');
+          $('btn-theme-toggle').textContent = '🌙 Dark';
+        } else {
+          document.documentElement.classList.remove('prox-light-mode');
+          $('btn-theme-toggle').textContent = '☀️ Light';
+        }
+      };
+      applyTheme(localStorage.getItem('prox_theme_mode') || 'dark');
+      $('btn-theme-toggle').addEventListener('click', () => {
+        const next = document.documentElement.classList.contains('prox-light-mode') ? 'dark' : 'light';
+        localStorage.setItem('prox_theme_mode', next);
+        applyTheme(next);
+      });
+
+      // Base URL management
+      const defaultOrigin = window.location.origin && window.location.origin !== 'null'
+        ? window.location.origin
+        : 'https://pro-x-panel.onrender.com';
+      const baseInput = $('base-url-input');
+      baseInput.value = defaultOrigin;
+
+      const getBaseUrl = () => (baseInput.value || defaultOrigin).trim().replace(/\/+$/, '');
+
+      const renderDynamicUrls = () => {
+        const base = getBaseUrl();
+        document.querySelectorAll('[data-rel]').forEach(el => {
+          el.textContent = base + el.getAttribute('data-rel');
+        });
+        document.querySelectorAll('[data-open-rel]').forEach(el => {
+          el.setAttribute('href', base + el.getAttribute('data-open-rel'));
+        });
+
+        const pyNum = `import requests\n\nBASE_URL = "${base}"\nheaders = {"User-Agent": "PROX-Android-Virtual/2.0"}\n\n# 1. Sare Unique 10-Digit Numbers JSON me lo:\nres = requests.get(f"{BASE_URL}/api/all-numbers", headers=headers).json()\nprint("Total Numbers:", res["total"])\nfor num in res["numbers"]:\n    print(num)\n\n# 2. Ya sirf Verified Online SIM Numbers plain text me lo:\ntxt = requests.get(f"{BASE_URL}/api/all-numbers?type=verified&online_only=true&format=txt").text\nnumbers_list = txt.splitlines()`;
+
+        const pySms = `import requests\n\nBASE_URL = "${base}"\n\n# Sare SMS + Auto-Extracted OTPs fetch karo:\nparams = {\n    "otp_only": "true",   # Sirf OTP wale SMS\n    "provider": "",       # Optional: e.g. "BGCITY" ya "PVRCIN"\n    "limit": 100\n}\ndata = requests.get(f"{BASE_URL}/api/all-sms", params=params).json()\n\nfor msg in data["messages"]:\n    print(f"[{msg['device_phone']}] {msg['sender']} -> OTP: {msg['otp']} ({msg['timestamp']})")`;
+
+        const pyOtp = `import time, requests\n\nBASE_URL = "${base}"\nTARGET_NUMBER = "9905874062"  # Ya empty "" chhod do kisi bhi number ke liye\nPROVIDER = "BGCITY"           # Optional sender filter\n\nprint("Waiting for latest OTP...")\nfor _ in range(15):\n    r = requests.get(f"{BASE_URL}/api/latest-otp", params={\n        "number": TARGET_NUMBER,\n        "provider": PROVIDER\n    }).json()\n    if r.get("found") and r.get("otp"):\n        print("GOT OTP:", r["otp"], "from", r["sender"])\n        break\n    time.sleep(2)`;
+
+        const pySend = `import requests\n\nBASE_URL = "${base}"\n\n# Device ke SIM 0 (slot 0) ya SIM 1 (slot 1) se SMS bhejo:\npayload = {\n    "device_id": "a7f95d3513369081",\n    "to": "+919876543210",\n    "message": "Hello from PRO X API",\n    "sim_slot": 0\n}\nr = requests.post(f"{BASE_URL}/api/send-sms", json=payload).json()\nprint(r)`;
+
+        const pyBulk = `import requests\n\nBASE_URL = "${base}"\n\n# Ek sath bahut sare Firebase URLs connect karo (Default key: 123):\nr = requests.post(f"{BASE_URL}/api/v1/accounts/bulk", json={\n    "urls": [\n        "https://dapjj-5d718-default-rtdb.firebaseio.com",\n        "https://vijay-4-default-rtdb.firebaseio.com"\n    ],\n    "auth_key": "123"\n}).json()\nprint("Connected DBs:", r)`;
+
+        const map = {
+          'python-numbers': pyNum,
+          'python-sms': pySms,
+          'python-otp': pyOtp,
+          'python-send': pySend,
+          'python-bulk': pyBulk
+        };
+        Object.entries(map).forEach(([k, v]) => {
+          const el = document.querySelector(`[data-code-template="${k}"]`);
+          if (el) el.textContent = v;
+        });
+        updatePlaygroundUrl();
+      };
+
+      baseInput.addEventListener('input', renderDynamicUrls);
+      $('btn-copy-base').addEventListener('click', () => copyText(getBaseUrl()));
+
+      document.querySelectorAll('[data-copy-rel]').forEach(btn => {
+        btn.addEventListener('click', () => copyText(getBaseUrl() + btn.getAttribute('data-copy-rel')));
+      });
+
+      // Playground logic
+      const buildPgRelUrl = () => {
+        const ep = $('pg-endpoint').value;
+        const params = new URLSearchParams();
+        const acc = $('pg-account').value.trim();
+        if (acc && acc !== 'all') params.set('account', acc);
+        if (ep === '/api/all-numbers') {
+          const tp = $('pg-type').value;
+          if (tp && tp !== 'all') params.set('type', tp);
+        }
+        const prov = $('pg-provider').value.trim();
+        if (prov) params.set('provider', prov);
+        const num = $('pg-number').value.trim();
+        if (num) params.set('number', num);
+        const flags = $('pg-flags').value;
+        if (flags) {
+          new URLSearchParams(flags).forEach((v, k) => params.set(k, v));
+        }
+        const qs = params.toString();
+        return qs ? `${ep}?${qs}` : ep;
+      };
+
+      const updatePlaygroundUrl = () => {
+        $('pg-built-url').textContent = getBaseUrl() + buildPgRelUrl();
+      };
+
+      ['pg-endpoint', 'pg-account', 'pg-type', 'pg-provider', 'pg-number', 'pg-flags'].forEach(id => {
+        $(id).addEventListener('input', updatePlaygroundUrl);
+        $(id).addEventListener('change', updatePlaygroundUrl);
+      });
+
+      const runLiveTest = async (relUrl) => {
+        const out = $('pg-output');
+        $('pg-built-url').textContent = getBaseUrl() + relUrl;
+        out.textContent = `⏳ Fetching ${relUrl} ...`;
+        const t0 = performance.now();
+        try {
+          const r = await fetch(relUrl);
+          const ms = Math.round(performance.now() - t0);
+          const ctype = r.headers.get('content-type') || '';
+          if (ctype.includes('application/json')) {
+            const d = await r.json();
+            out.textContent = `// HTTP ${r.status} · ${ms} ms · ${getBaseUrl() + relUrl}\n` + JSON.stringify(d, null, 2);
+          } else {
+            const txt = await r.text();
+            out.textContent = `# HTTP ${r.status} · ${ms} ms · ${getBaseUrl() + relUrl}\n` + txt;
+          }
+        } catch (err) {
+          out.textContent = `❌ Request failed: ${err.message}`;
+        }
+      };
+
+      $('pg-run-btn').addEventListener('click', () => runLiveTest(buildPgRelUrl()));
+      $('pg-copy-url').addEventListener('click', () => copyText($('pg-built-url').textContent));
+      $('pg-copy-out').addEventListener('click', () => copyText($('pg-output').textContent));
+
+      document.querySelectorAll('[data-test-rel]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const rel = btn.getAttribute('data-test-rel');
+          document.querySelector('.playground').scrollIntoView({ behavior: 'smooth', block: 'center' });
+          runLiveTest(rel);
+        });
+      });
+
+      const normalizeFirebaseUrl = (raw) => {
+        let u = String(raw || '').trim();
+        if (!u) return '';
+        if (!/^https?:\/\//i.test(u)) u = 'https://' + u;
+        if (/^http:\/\//i.test(u)) u = 'https://' + u.slice(7);
+        try {
+          const parsed = new URL(u);
+          const host = parsed.hostname.toLowerCase();
+          if (!/(?:firebaseio\.com|firebasedatabase\.app)$/i.test(host)) return '';
+          return 'https://' + host;
+        } catch {
+          return '';
+        }
+      };
+
+      // Auto-sync browser localStorage Firebase accounts & verified numbers to backend so /api has everything!
+      const syncBrowserStateToServer = async (showNotice = false) => {
+        let localAccs = [];
+        try { localAccs = JSON.parse(localStorage.getItem('flixy_accounts') || '[]'); } catch {}
+        $('local-acc-count').textContent = Array.isArray(localAccs) ? localAccs.length : 0;
+
+        let syncOk = true;
+        if (Array.isArray(localAccs) && localAccs.length > 0) {
+          const token = localStorage.getItem('prox_dashboard_token') || '123';
+          const clean = [];
+          const seen = new Set();
+          for (const x of localAccs) {
+            if (!x || !x.url) continue;
+            const normUrl = normalizeFirebaseUrl(x.url);
+            if (!normUrl || seen.has(normUrl)) continue;
+            seen.add(normUrl);
+            clean.push({
+              database_url: normUrl,
+              auth_key: String(x.key || '123').trim() || '123'
+            });
+          }
+          if (clean.length > 0) {
+            try {
+              let resp = await fetch('/api/firebase/accounts/sync', {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+                body: JSON.stringify({ accounts: clean })
+              });
+              if (resp.status === 401 && token !== '123') {
+                resp = await fetch('/api/firebase/accounts/sync', {
+                  method: 'PUT',
+                  headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer 123' },
+                  body: JSON.stringify({ accounts: clean })
+                });
+              }
+              if (!resp.ok) {
+                resp = await fetch('/api/v1/accounts/bulk', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ accounts: clean.map(c => ({ url: c.database_url, key: c.auth_key })) })
+                });
+              }
+              syncOk = resp.ok;
+            } catch {
+              syncOk = false;
+            }
+          }
+        }
+
+        try {
+          const vMap = JSON.parse(localStorage.getItem('prox_verified_numbers_v2') || '{}');
+          const items = [];
+          Object.entries(vMap).forEach(([k, v]) => {
+            if (!v || typeof v !== 'object' || k.includes('::')) return;
+            if (v.sim0) items.push({ device_key: v.deviceKey || k, device_id: k, host: v.host || 'local', phone: v.sim0, sim_slot: 0, verified_by: 'BROWSER_SYNC' });
+            if (v.sim1) items.push({ device_key: v.deviceKey || k, device_id: k, host: v.host || 'local', phone: v.sim1, sim_slot: 1, verified_by: 'BROWSER_SYNC' });
+          });
+          if (items.length > 0) {
+            await fetch('/api/devices/verified-numbers/sync', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ items })
+            });
+          }
+        } catch {}
+
+        try {
+          const r = await fetch('/api/v1/overview');
+          if (r.ok) {
+            const ov = await r.json();
+            const accCnt = ov.accounts_count ?? 0;
+            $('st-accounts').textContent = accCnt;
+            $('st-devices').textContent = ov.devices_total ?? 0;
+            $('st-online').textContent = ov.devices_online ?? 0;
+            $('st-numbers').textContent = ov.numbers_total ?? 0;
+            $('st-verified').textContent = ov.verified_numbers_total ?? 0;
+            $('st-sms').textContent = ov.sms_total ?? 0;
+            $('quick-connect-panel').style.display = accCnt === 0 ? 'block' : 'none';
+          }
+        } catch {}
+
+        if (showNotice) {
+          if (!localAccs.length) {
+            $('quick-connect-panel').style.display = 'block';
+            showToast('Browser me koi saved account nahi mila — neeche URL paste karo ✓');
+          } else {
+            showToast(syncOk ? 'Synced browser Firebase accounts to API server ✓' : 'Sync failed — check Firebase URL format');
+          }
+        }
+      };
+
+      $('btn-sync-browser').addEventListener('click', () => syncBrowserStateToServer(true));
+      $('btn-toggle-connect').addEventListener('click', () => {
+        const pnl = $('quick-connect-panel');
+        pnl.style.display = pnl.style.display === 'none' ? 'block' : 'none';
+      });
+      $('btn-close-connect').addEventListener('click', () => {
+        $('quick-connect-panel').style.display = 'none';
+      });
+      $('btn-quick-connect').addEventListener('click', async () => {
+        const rawText = ($('quick-connect-urls').value || '').trim();
+        if (!rawText) {
+          showToast('Pehle kam se kam 1 Firebase URL paste karo');
+          return;
+        }
+        const lines = rawText.split(/[\r\n,;]+/).map(s => s.trim()).filter(Boolean);
+        const parsed = [];
+        for (const line of lines) {
+          const [uPart, kPart] = line.split('|');
+          const norm = normalizeFirebaseUrl(uPart);
+          if (norm) parsed.push({ url: norm, key: (kPart || '123').trim() || '123' });
+        }
+        if (!parsed.length) {
+          showToast('Valid Firebase URL nahi mila (.firebaseio.com ya .firebasedatabase.app)');
+          return;
+        }
+        let existing = [];
+        try { existing = JSON.parse(localStorage.getItem('flixy_accounts') || '[]'); } catch {}
+        if (!Array.isArray(existing)) existing = [];
+        const byUrl = new Map(existing.filter(x => x && x.url).map(x => [normalizeFirebaseUrl(x.url) || x.url, x]));
+        parsed.forEach((item, idx) => {
+          byUrl.set(item.url, { id: Date.now() + idx, url: item.url, key: item.key, date: new Date().toLocaleString() });
+        });
+        localStorage.setItem('flixy_accounts', JSON.stringify([...byUrl.values()]));
+        try {
+          await fetch('/api/v1/accounts/bulk', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ accounts: parsed })
+          });
+        } catch {}
+        $('quick-connect-urls').value = '';
+        await syncBrowserStateToServer(false);
+        showToast(`Connected ${parsed.length} Firebase DB(s) to API ✓`);
+      });
+
+      renderDynamicUrls();
+      syncBrowserStateToServer(false);
+    })();
+  </script>
+</body>
+</html>

@@ -62,12 +62,12 @@ except ImportError:
 from dotenv import load_dotenv
 
 load_dotenv()
-from fastapi import FastAPI, Form, HTTPException, Request, Depends, Header
+from fastapi import FastAPI, HTTPException, Request, Depends, Header
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 import csv
 import io
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, StreamingResponse
+from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 try:
@@ -140,12 +140,11 @@ FRONTEND_DIR = str(next((p for p in _FRONTEND_CANDIDATES if (p / "dashboard.html
 if Path(FRONTEND_DIR).resolve() != _HERE.resolve():
     app.mount("/frontend", StaticFiles(directory=FRONTEND_DIR), name="frontend")
 
-# PURE-HTML REWRITE (no JavaScript anywhere): the only flat assets left are
-# plain CSS files and the PWA manifest. All pages are rendered server-side
-# by Python (Jinja2 templates in backend/templates/).
 _SAFE_FLAT_ASSETS = {
-    "manifest.json",
+    "dashboard.html", "dashboard_v2.html", "dashboard_v3.html", "dashboard.modular.html", "api-check.html", "api-docs.html",
     "01-tailwind-core.css", "02-checker-panel.css", "03-modals-and-filters.css",
+    "01-react-dashboard-app.js", "02-checker-engine.js", "03-sms-numbers-ping-modal.js",
+    "04-firebase-backend-sync.js", "05-hlr-telecom-offline.js",
 }
 app.add_middleware(GZipMiddleware, minimum_size=500)
 app.add_middleware(
@@ -1425,481 +1424,15 @@ async def _stop_firebase_worker():
         await _telegram_control_bot.stop()
 
 
-# ═══════════════════════════════════════════════════════════════════════════
-# PURE-HTML FRONTEND (no JavaScript anywhere)
-#
-# Every page is rendered server-side by Python (Jinja2 templates in
-# backend/templates/) and every action is a plain HTML form that reloads
-# the page (POST-redirect-GET). No script tags, no inline event handlers, no
-# fetch, no .js files. The JSON /api/* routes below are unchanged, so
-# scripts, the Telegram bot and any API client keep working.
-# ═══════════════════════════════════════════════════════════════════════════
-
-from jinja2 import Environment as _JinjaEnvironment, FileSystemLoader as _JinjaLoader, select_autoescape as _jinja_autoescape
-from types import SimpleNamespace as _SimpleNamespace
-
-_TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
-_jinja_env = _JinjaEnvironment(
-    loader=_JinjaLoader(str(_TEMPLATES_DIR)),
-    autoescape=_jinja_autoescape(["html", "xml"]),
-)
-
-
-def _render_page(name: str, status: int = 200, **ctx):
-    tpl = _jinja_env.get_template(name)
-    return HTMLResponse(tpl.render(**ctx), status_code=status)
-
-
-def _html_token_from_request(request: Request) -> str:
-    """Dashboard token from cookie, header, or ?key= (GET only)."""
-    tok = (request.cookies.get("prox_token") or "").strip()
-    if tok:
-        return tok
-    auth = request.headers.get("authorization", "")
-    if auth.lower().startswith("bearer "):
-        return auth[7:].strip()
-    xk = request.headers.get("x-api-key", "")
-    if xk:
-        return xk.strip()
-    if request.method.upper() in ("GET", "HEAD", "OPTIONS"):
-        q = request.query_params.get("key", "")
-        if q:
-            return str(q).strip()
-    return ""
-
-
-def _html_auth(request: Request):
-    """Return (authed, is_viewer) for the HTML pages."""
-    expected = os.getenv("DASHBOARD_TOKEN", "").strip()
-    viewer = os.getenv("VIEWER_TOKEN", "").strip()
-    if not expected:
-        return False, False
-    tok = _html_token_from_request(request)
-    if tok and secrets.compare_digest(tok, expected):
-        return True, False
-    if viewer and tok and secrets.compare_digest(tok, viewer):
-        return True, True
-    return False, False
-
-
-def _html_require(request: Request, write: bool = False):
-    """None when the request may proceed, else a response to return."""
-    authed, is_viewer = _html_auth(request)
-    if not authed:
-        return RedirectResponse(url="/login", status_code=302)
-    if write and is_viewer:
-        return _render_page("login.html", status=403, authed=True, viewer=True,
-                            page="", msg="", err="Viewer token is read-only — admin token required for changes.",
-                            token_missing=False)
-    return None
-
-
-def _html_base_ctx(request: Request, page: str = ""):
-    authed, is_viewer = _html_auth(request)
-    return {
-        "authed": authed,
-        "viewer": is_viewer,
-        "page": page,
-        "msg": (request.query_params.get("msg") or "").strip()[:300],
-        "err": (request.query_params.get("err") or "").strip()[:300],
-    }
-
-
-def _html_stats():
-    with db_conn() as conn:
-        total_checks = conn.execute("SELECT COUNT(*) FROM check_cache").fetchone()[0]
-        active_checks = conn.execute("SELECT COUNT(*) FROM check_cache WHERE verdict='ACTIVE'").fetchone()[0]
-        empty_checks = conn.execute("SELECT COUNT(*) FROM check_cache WHERE verdict='EMPTY'").fetchone()[0]
-        accounts = conn.execute("SELECT COUNT(*) FROM firebase_accounts").fetchone()[0]
-        seen_sms = conn.execute("SELECT COUNT(*) FROM firebase_sms_seen").fetchone()[0]
-        deliveries = conn.execute("SELECT COUNT(*) FROM firebase_sms_deliveries").fetchone()[0]
-        recent = conn.execute(
-            "SELECT service, number, verdict, operator, checked_at FROM check_cache ORDER BY checked_at DESC LIMIT 10"
-        ).fetchall()
-    return {
-        "total_checks": total_checks,
-        "active_checks": active_checks,
-        "empty_checks": empty_checks,
-        "accounts": accounts,
-        "seen_sms": seen_sms,
-        "deliveries": deliveries,
-        "recent_checks": [
-            {"service": r[0], "number": r[1], "verdict": r[2], "operator": r[3], "checked_at": r[4]}
-            for r in recent
-        ],
-    }
-
-
-def _html_accounts():
-    with db_conn() as conn:
-        rows = conn.execute("SELECT host, database_url, updated_at FROM firebase_accounts ORDER BY host").fetchall()
-    return [{"host": r[0], "database_url": r[1], "updated_at": r[2]} for r in rows]
-
-
-def _html_platforms():
-    try:
-        data = _nex_list_platforms()
-        return data.get("platforms", []), data.get("active_count", 0), data.get("total_count", len(data.get("platforms", [])))
-    except Exception:
-        return [], 0, 0
-
-
-def _html_telegram():
-    token, chats, filters = telegram_settings()
-    return {"configured": bool(token and chats), "chat_count": len(chats),
-            "message": "Configured" if token and chats else "Add bot token and chat IDs to backend/.env"}
-
-
-def _html_worker():
-    with db_conn() as conn:
-        seen = conn.execute("SELECT COUNT(*) FROM firebase_sms_seen").fetchone()[0]
-    return {"running": _firebase_worker_task is not None and not _firebase_worker_task.done(),
-            "seen_messages": seen}
-
-
-def _html_register_account(database_url: str, auth_key: str) -> str:
-    host = database_url.split("/")[2].lower()
-    encrypted = _fernet().encrypt(auth_key.encode())
-    from datetime import datetime, timezone
-    with db_conn() as conn:
-        conn.execute(
-            "INSERT INTO firebase_accounts(host,database_url,encrypted_auth,updated_at) VALUES(?,?,?,?) "
-            "ON CONFLICT(host) DO UPDATE SET database_url=excluded.database_url, encrypted_auth=excluded.encrypted_auth, updated_at=excluded.updated_at",
-            (host, database_url, encrypted, datetime.now(timezone.utc).isoformat())
-        )
-    _save_accounts_backup_file()
-    audit_event("firebase.register", host)
-    return host
-
-
-def _nex_verdict(result: dict):
-    status = str(result.get("status", "UNKNOWN")).upper()
-    if status == "REGISTERED" or result.get("registered") is True:
-        return "ACTIVE"
-    if status == "NOT_REGISTERED" or result.get("fresh") is True:
-        return "EMPTY"
-    return "UNKNOWN"
-
-
-def _nex_detail(result: dict) -> str:
-    if result.get("detail"):
-        return str(result["detail"])
-    if result.get("error"):
-        return str(result["error"])
-    if result.get("setup_hint"):
-        return str(result["setup_hint"])
-    return ""
-
-
 @app.get("/")
-async def dashboard(request: Request):
-    # Home page: the original PRO X PANEL dashboard, now rendered by Python.
-    blocked = _html_require(request)
-    if blocked is not None:
-        return blocked
-    stats = _html_stats()
-    platforms, active, total = _html_platforms()
-    try:
-        snap = await _fetch_fleet_snapshot()
-        devices = snap.get("devices", [])
-        total_devices = len(devices)
-        online_devices = sum(1 for d in devices if d.get("online"))
-    except Exception:
-        total_devices, online_devices = 0, 0
-    ctx = _html_base_ctx(request, page="dashboard")
-    ctx.update({
-        "stats": {**stats, "total_devices": total_devices, "online_devices": online_devices},
-        "platforms": platforms,
-        "nex": {"active": active, "total": total},
-        "accounts": _html_accounts(),
-        "telegram": _html_telegram(),
-        "recent_checks": stats["recent_checks"],
-        "check_result": None,
-    })
-    return _render_page("dashboard.html", **ctx)
-
-
-@app.get("/login")
-async def login_page(request: Request):
-    authed, _ = _html_auth(request)
-    if authed:
-        return RedirectResponse(url="/", status_code=302)
-    ctx = _html_base_ctx(request)
-    ctx["token_missing"] = not bool(os.getenv("DASHBOARD_TOKEN", "").strip())
-    return _render_page("login.html", **ctx)
-
-
-@app.post("/login")
-async def login_submit(request: Request, token: str = Form(default="")):
-    expected = os.getenv("DASHBOARD_TOKEN", "").strip()
-    viewer = os.getenv("VIEWER_TOKEN", "").strip()
-    supplied = (token or "").strip()
-    if expected and supplied and secrets.compare_digest(supplied, expected):
-        resp = RedirectResponse(url="/", status_code=302)
-        resp.set_cookie("prox_token", supplied, httponly=True, samesite="lax", path="/", max_age=30 * 24 * 3600)
-        return resp
-    if viewer and supplied and secrets.compare_digest(supplied, viewer):
-        resp = RedirectResponse(url="/", status_code=302)
-        resp.set_cookie("prox_token", supplied, httponly=True, samesite="lax", path="/", max_age=30 * 24 * 3600)
-        return resp
-    ctx = _html_base_ctx(request)
-    ctx["token_missing"] = not bool(expected)
-    ctx["err"] = "Wrong token — please try again."
-    return _render_page("login.html", status=401, **ctx)
-
-
-@app.post("/logout")
-async def logout_submit(request: Request):
-    resp = RedirectResponse(url="/login", status_code=302)
-    resp.delete_cookie("prox_token", path="/")
-    return resp
-
-
-@app.get("/checker")
-async def checker_page(request: Request):
-    blocked = _html_require(request)
-    if blocked is not None:
-        return blocked
-    platforms, active, total = _html_platforms()
-    stats = _html_stats()
-    ctx = _html_base_ctx(request, page="checker")
-    ctx.update({
-        "platforms": platforms,
-        "nex": {"active": active, "total": total, "browser": ""},
-        "recent_checks": stats["recent_checks"],
-        "result": None, "all_results": None, "phone": "", "selected_platform": "",
-    })
-    return _render_page("checker.html", **ctx)
-
-
-@app.post("/checker")
-async def checker_submit(request: Request, platform: str = Form(default=""), phone: str = Form(default="")):
-    blocked = _html_require(request, write=True)
-    if blocked is not None:
-        return blocked
-    platforms, active, total = _html_platforms()
-    stats = _html_stats()
-    ctx = _html_base_ctx(request, page="checker")
-    ctx.update({
-        "platforms": platforms,
-        "nex": {"active": active, "total": total, "browser": ""},
-        "recent_checks": stats["recent_checks"],
-        "result": None, "all_results": None,
-        "phone": (phone or "").strip(), "selected_platform": (platform or "").strip(),
-    })
-    if not _NEX_AVAILABLE:
-        ctx["err"] = "NexChecker engines failed to import on this server."
-        return _render_page("checker.html", **ctx)
-    key = _nex_resolve_platform(platform or "")
-    if key is None:
-        ctx["err"] = f"Unknown platform '{platform}'. Pick one from the list."
-        return _render_page("checker.html", **ctx)
-    try:
-        clean_phone = _nex_clean_phone(phone)
-    except HTTPException as exc:
-        ctx["err"] = str(exc.detail)
-        return _render_page("checker.html", **ctx)
-    label = next((p["label"] for p in platforms if p["key"] == key), key)
-    try:
-        out = await _check_number_nex(_SimpleNamespace(service=key, number=clean_phone))
-    except HTTPException as exc:
-        ctx["err"] = str(exc.detail)
-        return _render_page("checker.html", **ctx)
-    ctx["result"] = {
-        "platform": key,
-        "platform_label": label,
-        "phone": clean_phone,
-        "verdict": out.get("verdict", "UNKNOWN"),
-        "detail": out.get("detail") or "",
-        "setup_hint": out.get("setup_hint") or "",
-    }
-    ctx["recent_checks"] = _html_stats()["recent_checks"]
-    return _render_page("checker.html", **ctx)
-
-
-@app.post("/checker/all")
-async def checker_all_submit(request: Request, phone: str = Form(default="")):
-    blocked = _html_require(request, write=True)
-    if blocked is not None:
-        return blocked
-    platforms, active, total = _html_platforms()
-    stats = _html_stats()
-    ctx = _html_base_ctx(request, page="checker")
-    ctx.update({
-        "platforms": platforms,
-        "nex": {"active": active, "total": total, "browser": ""},
-        "recent_checks": stats["recent_checks"],
-        "result": None, "all_results": None,
-        "phone": (phone or "").strip(), "selected_platform": "",
-    })
-    if not _NEX_AVAILABLE:
-        ctx["err"] = "NexChecker engines failed to import on this server."
-        return _render_page("checker.html", **ctx)
-    try:
-        clean_phone = _nex_clean_phone(phone)
-    except HTTPException as exc:
-        ctx["err"] = str(exc.detail)
-        return _render_page("checker.html", **ctx)
-    labels = {p["key"]: p["label"] for p in platforms}
-    data = await _nex_check_all(clean_phone, timeout=25.0)
-    rows = []
-    for key, res in (data.get("platforms") or {}).items():
-        rows.append({
-            "label": labels.get(key, key),
-            "verdict": _nex_verdict(res),
-            "detail": _nex_detail(res),
-        })
-    ctx["all_results"] = rows
-    return _render_page("checker.html", **ctx)
-
-
-@app.get("/devices")
-async def devices_page(request: Request, q: str = "", refresh: str = ""):
-    blocked = _html_require(request)
-    if blocked is not None:
-        return blocked
-    snap = await _fetch_fleet_snapshot(force_refresh=bool(refresh))
-    devices = snap.get("devices", [])
-    q_cf = (q or "").strip().casefold()
-    if q_cf:
-        devices = [d for d in devices if q_cf in
-                   f"{d.get('id','')} {d.get('name','')} {d.get('phone','')} {d.get('sim0_phone','')} {d.get('sim1_phone','')} {d.get('model','')} {d.get('network','')} {d.get('host','')}".casefold()]
-    ctx = _html_base_ctx(request, page="devices")
-    ctx.update({
-        "devices": devices,
-        "total": len(devices),
-        "online_count": sum(1 for d in devices if d.get("online")),
-        "q": q or "",
-        "accounts": _html_stats()["accounts"],
-    })
-    return _render_page("devices.html", **ctx)
-
-
-@app.get("/sms")
-async def sms_page(request: Request, q: str = "", otp_only: str = "", refresh: str = ""):
-    blocked = _html_require(request)
-    if blocked is not None:
-        return blocked
-    snap = await _fetch_fleet_snapshot(force_refresh=bool(refresh))
-    messages = snap.get("messages", [])
-    q_cf = (q or "").strip().casefold()
-    otp = otp_only in ("1", "on", "true")
-    out = []
-    for m in messages:
-        if m.get("is_ping"):
-            continue
-        if otp and not _dev_extract_otp(str(m.get("body", ""))):
-            continue
-        if q_cf and q_cf not in f"{m.get('sender','')} {m.get('body','')} {m.get('device_name','')} {m.get('device_id','')}".casefold():
-            continue
-        out.append(m)
-    ctx = _html_base_ctx(request, page="sms")
-    ctx.update({
-        "messages": out[:100],
-        "total": len(out),
-        "q": q or "",
-        "otp_only": otp,
-        "accounts": _html_stats()["accounts"],
-    })
-    return _render_page("sms.html", **ctx)
-
-
-@app.get("/accounts")
-async def accounts_page(request: Request):
-    blocked = _html_require(request)
-    if blocked is not None:
-        return blocked
-    ctx = _html_base_ctx(request, page="accounts")
-    ctx.update({"accounts": _html_accounts(), "worker": _html_worker()})
-    return _render_page("accounts.html", **ctx)
-
-
-@app.post("/accounts/add")
-async def accounts_add_submit(request: Request, database_url: str = Form(default=""), auth_key: str = Form(default="")):
-    blocked = _html_require(request, write=True)
-    if blocked is not None:
-        return blocked
-    url = (database_url or "").strip().rstrip("/")
-    key = (auth_key or "").strip()
-    from urllib.parse import urlparse as _urlparse
-    _parsed = _urlparse(url)
-    if _parsed.scheme != "https" or not _parsed.netloc or "." not in _parsed.netloc:
-        return RedirectResponse(url="/accounts?err=Enter+a+valid+Firebase+database+URL", status_code=302)
-    if not key:
-        return RedirectResponse(url="/accounts?err=Enter+the+Firebase+auth+key", status_code=302)
-    try:
-        host = _html_register_account(url, key)
-    except Exception as exc:
-        log.warning("html.firebase.register_failed err=%s", type(exc).__name__)
-        return RedirectResponse(url="/accounts?err=Could+not+register+that+account", status_code=302)
-    return RedirectResponse(url=f"/accounts?msg=Account+{host}+connected", status_code=302)
-
-
-@app.post("/accounts/delete")
-async def accounts_delete_submit(request: Request, host: str = Form(default="")):
-    blocked = _html_require(request, write=True)
-    if blocked is not None:
-        return blocked
-    with db_conn() as conn:
-        conn.execute("DELETE FROM firebase_accounts WHERE host=?", ((host or "").lower(),))
-    _save_accounts_backup_file()
-    audit_event("firebase.delete", host or "")
-    return RedirectResponse(url="/accounts?msg=Account+removed", status_code=302)
-
-
-@app.post("/poll-now")
-async def poll_now_submit(request: Request):
-    blocked = _html_require(request, write=True)
-    if blocked is not None:
-        return blocked
-    await _firebase_poll_once()
-    return RedirectResponse(url="/accounts?msg=Poll+finished", status_code=302)
-
-
-@app.get("/settings")
-async def settings_page(request: Request):
-    blocked = _html_require(request)
-    if blocked is not None:
-        return blocked
-    with db_conn() as conn:
-        rows = conn.execute("SELECT key, value FROM system_settings").fetchall()
-    settings = {r[0]: r[1] for r in rows}
-    platforms, active, total = _html_platforms()
-    ctx = _html_base_ctx(request, page="settings")
-    ctx.update({
-        "settings": settings,
-        "alerts_paused": settings.get("alerts_paused", "0"),
-        "dashboard_auth": bool(os.getenv("DASHBOARD_TOKEN", "").strip()),
-        "telegram": _html_telegram(),
-        "nex": {"active": active, "total": total},
-        "accounts": _html_stats()["accounts"],
-        "worker": _html_worker(),
-        "uptime_seconds": round(time.monotonic() - APP_STARTED_AT, 1),
-    })
-    return _render_page("settings.html", **ctx)
-
-
-@app.post("/settings/save")
-async def settings_save_submit(request: Request, alerts_paused: str = Form(default="0")):
-    blocked = _html_require(request, write=True)
-    if blocked is not None:
-        return blocked
-    from datetime import datetime, timezone
-    value = "1" if alerts_paused in ("1", "on", "true") else "0"
-    with db_conn() as conn:
-        conn.execute(
-            "INSERT INTO system_settings(key,value,updated_at) VALUES(?,?,?) "
-            "ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
-            ("alerts_paused", value, datetime.now(timezone.utc).isoformat()),
-        )
-    audit_event("settings.update", f"alerts_paused={value}")
-    return RedirectResponse(url="/settings?msg=Settings+saved", status_code=302)
-
+async def dashboard():
+    # Home page is the original PRO X PANEL dashboard (dashboard.html,
+    # the screenshot UI) — the main and only dashboard.
+    return FileResponse(os.path.join(FRONTEND_DIR, "dashboard.html"))
 
 @app.get("/api-check")
 async def api_check_page():
-    # Pure-HTML rewrite: the old api-check page (JavaScript) is retired.
-    return RedirectResponse(url="/", status_code=302)
+    return FileResponse(os.path.join(FRONTEND_DIR, "api-check.html"))
 
 
 @app.get("/api/cache/stats", dependencies=[Depends(require_dashboard_auth)])
@@ -4468,14 +4001,17 @@ async def api_export_firebase_backup(account: str = "1", node: str = "all"):
 @app.get("/v3")
 async def serve_dashboard_v3():
     # /v3 (Command Center UI) is retired from the user-facing flow — the
-    # original dashboard at / is the only dashboard. dashboard_v3.html was
-    # deleted in the pure-HTML rewrite; the redirect stays so old links land on /.
+    # original dashboard at / is the only dashboard. dashboard_v3.html
+    # stays on disk (other code may reference it) but is no longer served.
     return RedirectResponse(url="/", status_code=302)
 
 @app.get("/v2")
 async def serve_dashboard_v2():
-    # Pure-HTML rewrite: /v2 is retired — the dashboard at / is the only UI.
-    return RedirectResponse(url="/", status_code=302)
+    """Serve the new V2 dark glassmorphism dashboard."""
+    p = Path(FRONTEND_DIR) / "dashboard_v2.html"
+    if p.is_file():
+        return FileResponse(str(p))
+    return FileResponse(os.path.join(FRONTEND_DIR, "dashboard.html"))
 
 
 
@@ -7026,17 +6562,16 @@ async def spa_account_root(account_slot: str):
     if account_slot in ("api", "frontend", "api-check", "docs", "openapi.json", "redoc"):
         raise HTTPException(404)
     if account_slot in _SAFE_FLAT_ASSETS:
-        # PURE-HTML REWRITE: flat assets now live under frontend/ root or
-        # frontend/assets/css; also check frontend/ root.
+        # CLEAN COPY: flat assets now live under frontend/assets/css|js; also check frontend/ root.
         for _candidate in (Path(FRONTEND_DIR) / account_slot,
-                           Path(FRONTEND_DIR) / "assets" / "css" / account_slot):
+                           Path(FRONTEND_DIR) / "assets" / "css" / account_slot,
+                           Path(FRONTEND_DIR) / "assets" / "js" / account_slot):
             if _candidate.is_file():
                 return FileResponse(str(_candidate))
-    # Pure-HTML rewrite: no SPA fallback any more — everything is /.
-    return RedirectResponse(url="/", status_code=302)
+    return FileResponse(os.path.join(FRONTEND_DIR, "dashboard.html"))
 
 @app.get("/{account_slot}/{sub_route:path}")
 async def spa_account_subroute(account_slot: str, sub_route: str):
     if account_slot in ("api", "frontend"):
         raise HTTPException(404)
-    return RedirectResponse(url="/", status_code=302)
+    return FileResponse(os.path.join(FRONTEND_DIR, "dashboard.html"))
