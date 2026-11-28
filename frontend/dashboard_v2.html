@@ -1,0 +1,1086 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
+<title>PRO X V2 — Command Panel</title>
+<style>
+/* ═══ RESET + TOKENS ═══════════════════════════════════════════════════════ */
+:root {
+  --bg:       #080c14;
+  --bg2:      #0d1420;
+  --glass:    rgba(255,255,255,0.04);
+  --glassh:   rgba(255,255,255,0.08);
+  --border:   rgba(255,255,255,0.08);
+  --accent:   #3b82f6;
+  --accent2:  #8b5cf6;
+  --green:    #10b981;
+  --red:      #ef4444;
+  --yellow:   #f59e0b;
+  --text:     #e2e8f0;
+  --muted:    #64748b;
+  --card-r:   16px;
+  --gap:      16px;
+  --sidebar:  260px;
+}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0;}
+html,body{height:100%;background:var(--bg);color:var(--text);font-family:'Inter',system-ui,sans-serif;font-size:14px;overflow:hidden;}
+a{color:inherit;text-decoration:none;}
+button{cursor:pointer;font:inherit;}
+input,select,textarea{font:inherit;color:var(--text);}
+
+/* ═══ LAYOUT ════════════════════════════════════════════════════════════════ */
+#app{display:flex;height:100vh;}
+
+/* ═══ SIDEBAR ═══════════════════════════════════════════════════════════════ */
+#sidebar{
+  width:var(--sidebar);min-width:var(--sidebar);
+  background:var(--bg2);
+  border-right:1px solid var(--border);
+  display:flex;flex-direction:column;
+  overflow:hidden;
+  transition:width .25s;
+}
+#sidebar.collapsed{width:60px;min-width:60px;}
+#sidebar.collapsed .nav-label,.sidelogo-text{display:none;}
+.sidelogo{padding:20px 16px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:10px;}
+.sidelogo-text{font-weight:800;font-size:16px;background:linear-gradient(135deg,var(--accent),var(--accent2));-webkit-background-clip:text;-webkit-text-fill-color:transparent;}
+.sidelogo-badge{background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;font-size:9px;font-weight:700;padding:2px 5px;border-radius:4px;}
+nav{flex:1;padding:12px 8px;overflow-y:auto;}
+.nav-section{font-size:10px;font-weight:600;color:var(--muted);letter-spacing:.08em;padding:12px 8px 6px;text-transform:uppercase;}
+.nav-item{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:10px;cursor:pointer;color:var(--muted);transition:all .15s;margin-bottom:2px;}
+.nav-item:hover{background:var(--glassh);color:var(--text);}
+.nav-item.active{background:linear-gradient(135deg,rgba(59,130,246,.2),rgba(139,92,246,.2));color:var(--text);border:1px solid rgba(59,130,246,.2);}
+.nav-icon{width:18px;height:18px;flex-shrink:0;fill:currentColor;}
+.nav-label{font-weight:500;}
+.nav-badge{margin-left:auto;background:var(--accent);color:#fff;font-size:10px;font-weight:700;padding:1px 6px;border-radius:9px;}
+#sidebar-footer{padding:12px 8px;border-top:1px solid var(--border);}
+.status-pill{display:flex;align-items:center;gap:8px;padding:8px 10px;background:var(--glass);border-radius:8px;border:1px solid var(--border);}
+.dot{width:7px;height:7px;border-radius:50%;}
+.dot-green{background:var(--green);box-shadow:0 0 6px var(--green);}
+.dot-red{background:var(--red);}
+.dot-yellow{background:var(--yellow);}
+
+/* ═══ MAIN CONTENT ══════════════════════════════════════════════════════════ */
+#main{flex:1;overflow:hidden;display:flex;flex-direction:column;}
+
+/* ═══ TOPBAR ════════════════════════════════════════════════════════════════ */
+#topbar{
+  height:56px;border-bottom:1px solid var(--border);
+  display:flex;align-items:center;gap:12px;
+  padding:0 20px;background:var(--bg2);flex-shrink:0;
+}
+#menu-toggle{background:none;border:none;color:var(--muted);padding:4px;border-radius:6px;}
+#menu-toggle:hover{color:var(--text);background:var(--glassh);}
+#topbar-title{font-weight:700;font-size:15px;flex:1;}
+.tb-search{display:flex;align-items:center;gap:8px;background:var(--glass);border:1px solid var(--border);border-radius:9px;padding:6px 12px;width:260px;}
+.tb-search input{background:none;border:none;outline:none;width:100%;color:var(--text);}
+.tb-search input::placeholder{color:var(--muted);}
+.tb-btn{background:var(--glass);border:1px solid var(--border);color:var(--text);padding:6px 14px;border-radius:8px;font-size:13px;transition:all .15s;}
+.tb-btn:hover{background:var(--glassh);border-color:var(--accent);}
+.tb-btn-primary{background:linear-gradient(135deg,var(--accent),var(--accent2));border:none;color:#fff;padding:7px 16px;border-radius:8px;font-weight:600;font-size:13px;}
+.tb-btn-primary:hover{opacity:.85;}
+.token-input{background:var(--glass);border:1px solid var(--border);color:var(--text);padding:6px 10px;border-radius:8px;width:160px;font-size:12px;}
+
+/* ═══ VIEW AREA ════════════════════════════════════════════════════════════ */
+#views{flex:1;overflow-y:auto;padding:20px;}
+.view{display:none;}
+.view.active{display:block;}
+
+/* ═══ CARDS ════════════════════════════════════════════════════════════════ */
+.card{background:var(--glass);border:1px solid var(--border);border-radius:var(--card-r);padding:18px;backdrop-filter:blur(12px);}
+.card-title{font-weight:700;font-size:13px;color:var(--muted);letter-spacing:.05em;text-transform:uppercase;margin-bottom:14px;}
+.card-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:var(--gap);margin-bottom:var(--gap);}
+
+/* ═══ STAT TILES ═══════════════════════════════════════════════════════════ */
+.stat{background:var(--glass);border:1px solid var(--border);border-radius:var(--card-r);padding:16px;}
+.stat-label{color:var(--muted);font-size:12px;margin-bottom:6px;}
+.stat-val{font-size:28px;font-weight:800;}
+.stat-sub{color:var(--muted);font-size:11px;margin-top:4px;}
+.stat-accent{border-color:rgba(59,130,246,.3);background:rgba(59,130,246,.06);}
+.stat-green{border-color:rgba(16,185,129,.3);background:rgba(16,185,129,.06);}
+.stat-red{border-color:rgba(239,68,68,.3);background:rgba(239,68,68,.06);}
+.stat-purple{border-color:rgba(139,92,246,.3);background:rgba(139,92,246,.06);}
+
+/* ═══ TABLE ════════════════════════════════════════════════════════════════ */
+.table-wrap{overflow-x:auto;border-radius:12px;border:1px solid var(--border);}
+table{width:100%;border-collapse:collapse;}
+thead th{background:rgba(255,255,255,.03);padding:10px 14px;text-align:left;font-size:11px;font-weight:600;color:var(--muted);letter-spacing:.06em;text-transform:uppercase;border-bottom:1px solid var(--border);}
+tbody tr{border-bottom:1px solid var(--border);transition:background .1s;}
+tbody tr:last-child{border-bottom:none;}
+tbody tr:hover{background:var(--glassh);}
+td{padding:10px 14px;font-size:13px;}
+
+/* ═══ BADGE ════════════════════════════════════════════════════════════════ */
+.badge{display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border-radius:6px;font-size:11px;font-weight:600;}
+.badge-green{background:rgba(16,185,129,.15);color:#10b981;border:1px solid rgba(16,185,129,.3);}
+.badge-red{background:rgba(239,68,68,.15);color:#ef4444;border:1px solid rgba(239,68,68,.3);}
+.badge-yellow{background:rgba(245,158,11,.15);color:#f59e0b;border:1px solid rgba(245,158,11,.3);}
+.badge-blue{background:rgba(59,130,246,.15);color:#3b82f6;border:1px solid rgba(59,130,246,.3);}
+.badge-gray{background:rgba(100,116,139,.15);color:#94a3b8;border:1px solid rgba(100,116,139,.3);}
+
+/* ═══ FORM ELEMENTS ════════════════════════════════════════════════════════ */
+.form-row{display:flex;gap:10px;margin-bottom:12px;flex-wrap:wrap;}
+.form-group{display:flex;flex-direction:column;gap:5px;flex:1;min-width:140px;}
+label{font-size:12px;font-weight:600;color:var(--muted);}
+.input{background:var(--glass);border:1px solid var(--border);color:var(--text);padding:8px 12px;border-radius:8px;outline:none;width:100%;transition:border-color .15s;}
+.input:focus{border-color:var(--accent);}
+select.input option{background:#1e293b;color:var(--text);}
+.btn{padding:8px 18px;border-radius:8px;font-weight:600;font-size:13px;border:none;cursor:pointer;transition:all .15s;}
+.btn-primary{background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;}
+.btn-primary:hover{opacity:.85;}
+.btn-green{background:var(--green);color:#fff;}
+.btn-green:hover{opacity:.85;}
+.btn-red{background:var(--red);color:#fff;}
+.btn-red:hover{opacity:.85;}
+.btn-ghost{background:var(--glass);border:1px solid var(--border);color:var(--text);}
+.btn-ghost:hover{background:var(--glassh);}
+
+/* ═══ DEVICE GRID ══════════════════════════════════════════════════════════ */
+.device-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:var(--gap);}
+.device-card{background:var(--glass);border:1px solid var(--border);border-radius:var(--card-r);padding:16px;cursor:pointer;transition:all .15s;position:relative;overflow:hidden;}
+.device-card::before{content:'';position:absolute;inset:0;background:linear-gradient(135deg,rgba(59,130,246,.0),rgba(139,92,246,.0));transition:opacity .2s;pointer-events:none;}
+.device-card:hover{border-color:rgba(59,130,246,.4);transform:translateY(-1px);}
+.device-card:hover::before{background:linear-gradient(135deg,rgba(59,130,246,.05),rgba(139,92,246,.05));}
+.dc-header{display:flex;align-items:center;gap:10px;margin-bottom:12px;}
+.dc-avatar{width:38px;height:38px;border-radius:10px;background:linear-gradient(135deg,var(--accent),var(--accent2));display:flex;align-items:center;justify-content:center;font-weight:800;font-size:14px;color:#fff;flex-shrink:0;}
+.dc-name{font-weight:700;font-size:13px;}
+.dc-id{font-size:11px;color:var(--muted);}
+.dc-status{margin-left:auto;}
+.dc-row{display:flex;justify-content:space-between;align-items:center;padding:4px 0;border-top:1px solid var(--border);font-size:12px;margin-top:8px;}
+.dc-row:first-of-type{margin-top:0;}
+
+/* ═══ CALL FORWARD PANEL ═══════════════════════════════════════════════════ */
+.cf-panel{background:linear-gradient(135deg,rgba(59,130,246,.08),rgba(139,92,246,.08));border:1px solid rgba(59,130,246,.2);border-radius:var(--card-r);padding:20px;}
+.cf-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;}
+.radio-group{display:flex;gap:12px;align-items:center;}
+.radio-label{display:flex;align-items:center;gap:6px;cursor:pointer;font-size:13px;}
+.radio-label input[type=radio]{accent-color:var(--accent);}
+.cf-result{margin-top:12px;padding:10px 14px;border-radius:8px;font-size:13px;border:1px solid var(--border);background:var(--glass);min-height:40px;}
+
+/* ═══ SMS LIST ════════════════════════════════════════════════════════════ */
+.sms-item{padding:12px;border-bottom:1px solid var(--border);display:grid;grid-template-columns:1fr auto;gap:8px;}
+.sms-item:last-child{border-bottom:none;}
+.sms-sender{font-weight:600;font-size:12px;color:var(--accent);}
+.sms-body{font-size:13px;margin-top:3px;line-height:1.4;}
+.sms-otp{display:inline-block;background:rgba(16,185,129,.15);color:var(--green);border:1px solid rgba(16,185,129,.3);border-radius:6px;padding:2px 8px;font-size:12px;font-weight:700;margin-top:4px;}
+.sms-time{color:var(--muted);font-size:11px;text-align:right;white-space:nowrap;}
+.sms-del{background:none;border:none;color:var(--muted);cursor:pointer;padding:2px 6px;border-radius:4px;font-size:16px;line-height:1;}
+.sms-del:hover{color:var(--red);background:rgba(239,68,68,.1);}
+
+/* ═══ CALL LOG ════════════════════════════════════════════════════════════ */
+.call-item{padding:10px 14px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:12px;}
+.call-icon{width:32px;height:32px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:14px;flex-shrink:0;}
+.call-icon-in{background:rgba(16,185,129,.15);color:var(--green);}
+.call-icon-out{background:rgba(59,130,246,.15);color:var(--accent);}
+.call-icon-miss{background:rgba(239,68,68,.15);color:var(--red);}
+.call-num{font-weight:600;font-size:13px;}
+.call-name{font-size:11px;color:var(--muted);}
+.call-dur{margin-left:auto;font-size:12px;color:var(--muted);}
+.call-time{font-size:11px;color:var(--muted);}
+
+/* ═══ LOG STREAM ══════════════════════════════════════════════════════════ */
+.log-line{font-family:'JetBrains Mono','Fira Code',monospace;font-size:11px;padding:4px 0;border-bottom:1px solid rgba(255,255,255,.04);display:flex;gap:10px;}
+.log-time{color:var(--muted);flex-shrink:0;}
+.log-action{color:var(--accent);}
+.log-detail{color:var(--text);opacity:.7;}
+
+/* ═══ PROGRESS BAR ════════════════════════════════════════════════════════ */
+.progress-bar{height:4px;border-radius:2px;background:rgba(255,255,255,.08);overflow:hidden;margin-top:6px;}
+.progress-fill{height:100%;border-radius:2px;background:linear-gradient(90deg,var(--accent),var(--accent2));transition:width .4s;}
+
+/* ═══ NOTIFICATION ════════════════════════════════════════════════════════ */
+#notifications{position:fixed;bottom:20px;right:20px;z-index:9999;display:flex;flex-direction:column-reverse;gap:8px;}
+.notif{padding:12px 16px;border-radius:10px;background:#1e293b;border:1px solid var(--border);font-size:13px;animation:slideIn .2s;max-width:320px;box-shadow:0 8px 32px rgba(0,0,0,.4);}
+.notif-green{border-color:rgba(16,185,129,.4);background:rgba(16,185,129,.12);}
+.notif-red{border-color:rgba(239,68,68,.4);background:rgba(239,68,68,.12);}
+@keyframes slideIn{from{transform:translateX(20px);opacity:0}to{transform:none;opacity:1}}
+
+/* ═══ LOADING ═════════════════════════════════════════════════════════════ */
+.spinner{width:20px;height:20px;border:2px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:spin .6s linear infinite;display:inline-block;}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* ═══ MODAL ════════════════════════════════════════════════════════════════ */
+.modal-bg{display:none;position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:1000;align-items:center;justify-content:center;}
+.modal-bg.open{display:flex;}
+.modal{background:#0f1826;border:1px solid var(--border);border-radius:16px;padding:24px;width:min(500px,95vw);max-height:90vh;overflow-y:auto;}
+.modal-title{font-weight:700;font-size:16px;margin-bottom:16px;display:flex;align-items:center;gap:10px;}
+.modal-close{margin-left:auto;background:none;border:none;color:var(--muted);font-size:20px;cursor:pointer;}
+
+/* ═══ SCROLL ══════════════════════════════════════════════════════════════ */
+::-webkit-scrollbar{width:5px;height:5px;}
+::-webkit-scrollbar-track{background:transparent;}
+::-webkit-scrollbar-thumb{background:rgba(255,255,255,.12);border-radius:3px;}
+
+/* ═══ RESPONSIVE ══════════════════════════════════════════════════════════ */
+@media(max-width:700px){
+  #sidebar{position:fixed;left:-260px;top:0;bottom:0;z-index:900;transition:left .25s;}
+  #sidebar.mobile-open{left:0;}
+  .device-grid{grid-template-columns:1fr;}
+}
+</style>
+</head>
+<body>
+<div id="app">
+
+<!-- ═══ SIDEBAR ═══════════════════════════════════════════════════════════ -->
+<div id="sidebar">
+  <div class="sidelogo">
+    <div class="sidelogo-badge">PRO</div>
+    <span class="sidelogo-text">PRO X V2</span>
+  </div>
+  <nav>
+    <div class="nav-section">Overview</div>
+    <div class="nav-item active" data-view="overview" onclick="showView('overview',this)">
+      <svg class="nav-icon" viewBox="0 0 24 24"><path d="M3 13h8V3H3v10zm0 8h8v-6H3v6zm10 0h8V11h-8v10zm0-18v6h8V3h-8z"/></svg>
+      <span class="nav-label">Dashboard</span>
+    </div>
+    <div class="nav-item" data-view="devices" onclick="showView('devices',this)">
+      <svg class="nav-icon" viewBox="0 0 24 24"><path d="M17 1H7C5.9 1 5 1.9 5 3v18c0 1.1.9 2 2 2h10c1.1 0 2-.9 2-2V3c0-1.1-.9-2-2-2zm0 18H7V5h10v14z"/></svg>
+      <span class="nav-label">Devices</span>
+      <span class="nav-badge" id="nb-devices">0</span>
+    </div>
+    <div class="nav-section">Control</div>
+    <div class="nav-item" data-view="callforward" onclick="showView('callforward',this)">
+      <svg class="nav-icon" viewBox="0 0 24 24"><path d="M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02L6.62 10.79z"/><path d="M15 3l3 3-9 9 1 1 9-9 3 3V3h-7z"/></svg>
+      <span class="nav-label">Call Forward</span>
+    </div>
+    <div class="nav-item" data-view="sms" onclick="showView('sms',this)">
+      <svg class="nav-icon" viewBox="0 0 24 24"><path d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2z"/></svg>
+      <span class="nav-label">SMS Feed</span>
+      <span class="nav-badge" id="nb-sms">0</span>
+    </div>
+    <div class="nav-item" data-view="calllog" onclick="showView('calllog',this)">
+      <svg class="nav-icon" viewBox="0 0 24 24"><path d="M20 15.5c-1.25 0-2.45-.2-3.57-.57-.35-.11-.74-.03-1.02.24l-2.2 2.2c-2.83-1.44-5.15-3.75-6.59-6.59l2.2-2.21c.27-.26.35-.65.24-1-.37-1.12-.57-2.32-.57-3.57 0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1 0 9.39 7.61 17 17 17 .55 0 1-.45 1-1v-3.5c0-.55-.45-1-1-1z"/></svg>
+      <span class="nav-label">Call Log</span>
+    </div>
+    <div class="nav-section">Checker</div>
+    <div class="nav-item" data-view="checker" onclick="showView('checker',this)">
+      <svg class="nav-icon" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg>
+      <span class="nav-label">Number Check</span>
+    </div>
+    <div class="nav-item" data-view="analytics" onclick="showView('analytics',this)">
+      <svg class="nav-icon" viewBox="0 0 24 24"><path d="M5 9.2h3V19H5V9.2zM10.6 5h2.8v14h-2.8V5zm5.6 8H19v6h-2.8v-6z"/></svg>
+      <span class="nav-label">Analytics</span>
+    </div>
+    <div class="nav-section">System</div>
+    <div class="nav-item" data-view="firebase" onclick="showView('firebase',this)">
+      <svg class="nav-icon" viewBox="0 0 24 24"><path d="M5.293 13.4L3.8 4.566l4.7 8.834L5.293 13.4zm7.714-.67l-1.903-3.575L7.9 17.61 13.007 12.73zm3.08-5.33L14.65 2l-5.52 10.4 2.65 2.65 4.5-8.65zM5.9 15l-.6 1.1L12 20.8l5.07-2.87-6.24-1.9L5.9 15z"/></svg>
+      <span class="nav-label">Firebase</span>
+    </div>
+    <div class="nav-item" data-view="audit" onclick="showView('audit',this)">
+      <svg class="nav-icon" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8l-6-6zM6 20V4h7v5h5v11H6zm11-9H7v2h10v-2zm0 4H7v2h10v-2zM7 7v2h4V7H7z"/></svg>
+      <span class="nav-label">Audit Log</span>
+    </div>
+  </nav>
+  <div id="sidebar-footer">
+    <div class="status-pill">
+      <div class="dot" id="backend-dot" style="background:var(--yellow)"></div>
+      <span style="font-size:11px;color:var(--muted)" id="backend-status">Connecting…</span>
+    </div>
+  </div>
+</div>
+
+<!-- ═══ MAIN ══════════════════════════════════════════════════════════════ -->
+<div id="main">
+  <div id="topbar">
+    <button id="menu-toggle" onclick="toggleSidebar()">☰</button>
+    <span id="topbar-title">Dashboard</span>
+    <div class="tb-search">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" style="color:var(--muted)"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0016 9.5 6.5 6.5 0 109.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
+      <input type="text" placeholder="Search devices, numbers…" id="global-search" oninput="globalSearch(this.value)"/>
+    </div>
+    <input type="password" class="token-input" placeholder="Dashboard token" id="token-input" oninput="saveToken(this.value)" />
+    <button class="tb-btn-primary" onclick="loadAll()">↻ Refresh</button>
+  </div>
+
+  <div id="views">
+
+    <!-- ═══ OVERVIEW ══════════════════════════════════════════════════════ -->
+    <div id="view-overview" class="view active">
+      <div class="card-row" id="stat-row">
+        <div class="stat stat-accent"><div class="stat-label">Total Checks</div><div class="stat-val" id="st-total">—</div><div class="stat-sub">all time</div></div>
+        <div class="stat stat-green"><div class="stat-label">Active Numbers</div><div class="stat-val" id="st-active">—</div><div class="stat-sub">ACTIVE verdict</div></div>
+        <div class="stat stat-red"><div class="stat-label">Empty Numbers</div><div class="stat-val" id="st-empty">—</div><div class="stat-sub">EMPTY verdict</div></div>
+        <div class="stat stat-purple"><div class="stat-label">Call Fwd Commands</div><div class="stat-val" id="st-fwd">—</div><div class="stat-sub">all time</div></div>
+      </div>
+      <div class="card-row">
+        <div class="stat"><div class="stat-label">Firebase Accounts</div><div class="stat-val" id="st-fb">—</div><div class="stat-sub">connected</div></div>
+        <div class="stat"><div class="stat-label">SMS Events</div><div class="stat-val" id="st-sms">—</div><div class="stat-sub">captured</div></div>
+        <div class="stat"><div class="stat-label">Checks Today</div><div class="stat-val" id="st-today">—</div><div class="stat-sub">last 24h</div></div>
+        <div class="stat"><div class="stat-label">Online Now</div><div class="stat-val" id="st-online" style="color:var(--green)">—</div><div class="stat-sub">live devices</div></div>
+      </div>
+      <div class="card">
+        <div class="card-title">Top Services Checked</div>
+        <div id="top-services"></div>
+      </div>
+    </div>
+
+    <!-- ═══ DEVICES ════════════════════════════════════════════════════════ -->
+    <div id="view-devices" class="view">
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:16px;">
+        <input class="input" style="max-width:300px" placeholder="Filter by name, phone, model…" id="device-filter" oninput="filterDevices(this.value)"/>
+        <button class="btn btn-ghost" onclick="loadDevices()">↻ Refresh</button>
+        <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:13px;color:var(--muted)">
+          <input type="checkbox" id="online-only" onchange="filterDevices(document.getElementById('device-filter').value)"> Online only
+        </label>
+      </div>
+      <div class="device-grid" id="device-grid">
+        <div class="card" style="text-align:center;padding:40px"><div class="spinner"></div><div style="margin-top:12px;color:var(--muted)">Loading devices…</div></div>
+      </div>
+    </div>
+
+    <!-- ═══ CALL FORWARD ════════════════════════════════════════════════════ -->
+    <div id="view-callforward" class="view">
+      <div class="card-row">
+        <div class="cf-panel">
+          <div class="card-title">📡 Send Call Forwarding Command</div>
+          <div class="form-row">
+            <div class="form-group">
+              <label>Device</label>
+              <select class="input" id="cf-device">
+                <option value="">Select device…</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label>Action</label>
+              <select class="input" id="cf-action" onchange="toggleForwardNumber()">
+                <option value="ACTIVATE">Activate Forwarding</option>
+                <option value="DEACTIVATE">Deactivate Forwarding</option>
+                <option value="CHECK">Check Status</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-group" id="cf-num-group">
+              <label>Forward to Number</label>
+              <input class="input" type="tel" id="cf-number" placeholder="10-digit number"/>
+            </div>
+            <div class="form-group">
+              <label>SIM Slot</label>
+              <div class="radio-group" style="padding:8px 0">
+                <label class="radio-label"><input type="radio" name="sim" value="1" checked id="sim1"> SIM 1</label>
+                <label class="radio-label"><input type="radio" name="sim" value="2" id="sim2"> SIM 2</label>
+              </div>
+            </div>
+          </div>
+          <div class="cf-actions">
+            <button class="btn btn-primary" onclick="sendCallForward()">📤 Send Command</button>
+            <button class="btn btn-ghost" onclick="loadForwardStatuses()">↻ Refresh Status</button>
+          </div>
+          <div class="cf-result" id="cf-result" style="color:var(--muted)">Ready — select device and action above</div>
+        </div>
+        <div class="card">
+          <div class="card-title">Bulk Forward</div>
+          <div class="form-row">
+            <div class="form-group">
+              <label>Select All Online Devices</label>
+              <button class="btn btn-ghost" onclick="selectAllOnline()">Select Online Devices</button>
+            </div>
+          </div>
+          <div id="bulk-selected" style="font-size:12px;color:var(--muted);margin-bottom:8px">None selected</div>
+          <div class="form-row">
+            <div class="form-group">
+              <label>Number</label>
+              <input class="input" type="tel" id="bulk-number" placeholder="10-digit number"/>
+            </div>
+            <div class="form-group">
+              <label>Action</label>
+              <select class="input" id="bulk-action">
+                <option value="ACTIVATE">Activate</option>
+                <option value="DEACTIVATE">Deactivate</option>
+              </select>
+            </div>
+          </div>
+          <button class="btn btn-green" onclick="sendBulkForward()">📡 Bulk Send</button>
+        </div>
+      </div>
+      <div class="card" style="margin-top:16px">
+        <div class="card-title">Current Forwarding Status — All Devices</div>
+        <div class="table-wrap" id="fwd-status-table">
+          <div style="padding:20px;text-align:center;color:var(--muted)"><div class="spinner"></div></div>
+        </div>
+      </div>
+      <div class="card" style="margin-top:16px">
+        <div class="card-title">Recent Call Forward Commands</div>
+        <div id="cf-history"></div>
+      </div>
+    </div>
+
+    <!-- ═══ SMS FEED ════════════════════════════════════════════════════════ -->
+    <div id="view-sms" class="view">
+      <div style="display:flex;gap:10px;margin-bottom:16px;flex-wrap:wrap">
+        <input class="input" style="max-width:280px" placeholder="Filter by sender, body…" id="sms-filter" oninput="filterSms(this.value)"/>
+        <select class="input" style="max-width:200px" id="sms-device-filter" onchange="filterSms(document.getElementById('sms-filter').value)">
+          <option value="">All devices</option>
+        </select>
+        <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:13px;color:var(--muted)">
+          <input type="checkbox" id="otp-only" onchange="filterSms(document.getElementById('sms-filter').value)"> OTP only
+        </label>
+        <button class="btn btn-ghost" onclick="loadSmsFeed()">↻ Refresh</button>
+      </div>
+      <div class="card">
+        <div id="sms-list" style="max-height:600px;overflow-y:auto">
+          <div style="padding:20px;text-align:center;color:var(--muted)"><div class="spinner"></div></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ═══ CALL LOG ════════════════════════════════════════════════════════ -->
+    <div id="view-calllog" class="view">
+      <div style="display:flex;gap:10px;margin-bottom:16px;flex-wrap:wrap">
+        <select class="input" style="max-width:260px" id="calllog-device" onchange="loadCallLog()">
+          <option value="">Select device…</option>
+        </select>
+        <select class="input" style="max-width:160px" id="calllog-type">
+          <option value="">All types</option>
+          <option value="INCOMING">Incoming</option>
+          <option value="OUTGOING">Outgoing</option>
+          <option value="MISSED">Missed</option>
+        </select>
+        <button class="btn btn-ghost" onclick="loadCallLog()">↻ Load Log</button>
+      </div>
+      <div class="card">
+        <div id="call-log-list" style="max-height:600px;overflow-y:auto">
+          <div style="padding:30px;text-align:center;color:var(--muted);font-size:13px">Select a device to view call log</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ═══ CHECKER ════════════════════════════════════════════════════════ -->
+    <div id="view-checker" class="view">
+      <div class="card-row">
+        <div class="card">
+          <div class="card-title">Single Check</div>
+          <div class="form-row">
+            <div class="form-group">
+              <label>Service</label>
+              <select class="input" id="chk-service"><option value="">Loading…</option></select>
+            </div>
+            <div class="form-group">
+              <label>Number</label>
+              <input class="input" type="tel" id="chk-number" placeholder="10-digit number" maxlength="15"/>
+            </div>
+          </div>
+          <button class="btn btn-primary" onclick="doCheck()">▶ Check</button>
+          <div class="cf-result" id="chk-result" style="margin-top:12px;color:var(--muted)">Ready</div>
+        </div>
+        <div class="card">
+          <div class="card-title">Bulk Check</div>
+          <div class="form-row">
+            <div class="form-group">
+              <label>Service</label>
+              <select class="input" id="bulk-chk-service"><option value="">Loading…</option></select>
+            </div>
+          </div>
+          <textarea class="input" id="bulk-numbers" rows="4" placeholder="Enter numbers, one per line or comma-separated" style="resize:vertical"></textarea>
+          <button class="btn btn-primary" style="margin-top:10px" onclick="doBulkCheck()">▶ Bulk Check</button>
+        </div>
+      </div>
+      <div class="card" style="margin-top:16px">
+        <div class="card-title">Recent Results</div>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Service</th><th>Number</th><th>Verdict</th><th>Operator</th><th>Checked</th></tr></thead>
+          <tbody id="check-results"></tbody>
+        </table></div>
+      </div>
+    </div>
+
+    <!-- ═══ ANALYTICS ══════════════════════════════════════════════════════ -->
+    <div id="view-analytics" class="view">
+      <div class="card">
+        <div class="card-title">Checks Per Hour (Last 24h)</div>
+        <div id="timeline-chart" style="height:140px;position:relative;overflow:hidden"></div>
+      </div>
+      <div class="card-row" style="margin-top:16px">
+        <div class="card">
+          <div class="card-title">Verdict Breakdown</div>
+          <div id="verdict-breakdown"></div>
+        </div>
+        <div class="card">
+          <div class="card-title">Top Services</div>
+          <div id="analytics-services"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ═══ FIREBASE ════════════════════════════════════════════════════════ -->
+    <div id="view-firebase" class="view">
+      <div class="card">
+        <div class="card-title">Firebase Accounts</div>
+        <div class="form-row" style="margin-bottom:16px">
+          <div class="form-group">
+            <label>Database URL</label>
+            <input class="input" id="fb-url" placeholder="https://your-project.firebaseio.com"/>
+          </div>
+          <div class="form-group">
+            <label>Auth Key</label>
+            <input class="input" type="password" id="fb-auth" placeholder="Firebase auth key"/>
+          </div>
+          <div style="display:flex;align-items:flex-end">
+            <button class="btn btn-primary" onclick="addFirebase()">+ Add</button>
+          </div>
+        </div>
+        <div id="firebase-accounts-list"></div>
+      </div>
+    </div>
+
+    <!-- ═══ AUDIT ══════════════════════════════════════════════════════════ -->
+    <div id="view-audit" class="view">
+      <div class="card">
+        <div class="card-title">Audit Log</div>
+        <div class="form-row" style="margin-bottom:12px">
+          <input class="input" style="max-width:200px" placeholder="Filter by action…" id="audit-filter" oninput="filterAudit(this.value)"/>
+          <button class="btn btn-ghost" onclick="loadAudit()">↻ Refresh</button>
+          <button class="btn btn-ghost" onclick="exportCsv('/api/export/audit.csv')">↓ CSV</button>
+        </div>
+        <div id="audit-log" style="max-height:600px;overflow-y:auto;font-family:monospace"></div>
+      </div>
+    </div>
+
+  </div><!-- /views -->
+</div><!-- /main -->
+</div><!-- /app -->
+
+<!-- Device Detail Modal -->
+<div class="modal-bg" id="device-modal">
+  <div class="modal">
+    <div class="modal-title"><span id="modal-title">Device</span><button class="modal-close" onclick="closeModal()">×</button></div>
+    <div id="modal-content"></div>
+  </div>
+</div>
+
+<div id="notifications"></div>
+
+<script>
+// ═══ STATE ═════════════════════════════════════════════════════════════════
+const S = {
+  token: localStorage.getItem('prox_token_v2') || '',
+  devices: [],
+  smsFeed: [],
+  forwardStatuses: [],
+  bulkSelected: new Set(),
+  currentView: 'overview'
+};
+
+// ═══ BOOT ══════════════════════════════════════════════════════════════════
+document.addEventListener('DOMContentLoaded', () => {
+  document.getElementById('token-input').value = S.token;
+  checkBackend();
+  loadAll();
+  setInterval(checkBackend, 30000);
+  setInterval(() => { if(S.currentView === 'overview') loadOverview(); }, 60000);
+});
+
+// ═══ HELPERS ═══════════════════════════════════════════════════════════════
+function saveToken(v){ S.token = v.trim(); localStorage.setItem('prox_token_v2', S.token); }
+
+async function api(path, opts={}){
+  const headers = {'Content-Type':'application/json'};
+  if(S.token) headers['Authorization'] = `Bearer ${S.token}`;
+  const r = await fetch(path, {...opts, headers: {...headers, ...(opts.headers||{})}});
+  if(!r.ok){ const t=await r.text().catch(()=>''); throw new Error(r.status+' '+t.slice(0,120)); }
+  return r.json();
+}
+
+function notify(msg, type='info'){
+  const el = document.createElement('div');
+  el.className = `notif${type==='ok'?' notif-green':type==='err'?' notif-red':''}`;
+  el.textContent = msg;
+  document.getElementById('notifications').appendChild(el);
+  setTimeout(()=>el.remove(), 4000);
+}
+
+function showView(id, el){
+  document.querySelectorAll('.view').forEach(v=>v.classList.remove('active'));
+  document.querySelectorAll('.nav-item').forEach(n=>n.classList.remove('active'));
+  document.getElementById('view-'+id).classList.add('active');
+  if(el) el.classList.add('active');
+  document.getElementById('topbar-title').textContent = el?.querySelector('.nav-label')?.textContent || id;
+  S.currentView = id;
+  if(id==='overview') loadOverview();
+  else if(id==='devices') loadDevices();
+  else if(id==='callforward') { loadForwardStatuses(); loadCfHistory(); populateCfDeviceSelect(); }
+  else if(id==='sms') loadSmsFeed();
+  else if(id==='checker') loadServices();
+  else if(id==='analytics') loadAnalytics();
+  else if(id==='firebase') loadFirebaseAccounts();
+  else if(id==='audit') loadAudit();
+  else if(id==='calllog') populateCallLogSelect();
+}
+
+function toggleSidebar(){
+  const s = document.getElementById('sidebar');
+  s.classList.toggle('collapsed');
+  s.classList.toggle('mobile-open');
+}
+
+function globalSearch(q){}
+
+// ═══ BACKEND STATUS ════════════════════════════════════════════════════════
+async function checkBackend(){
+  try {
+    const h = await api('/api/health');
+    document.getElementById('backend-dot').className = 'dot dot-green';
+    document.getElementById('backend-status').textContent = 'Backend online';
+  } catch(e){
+    document.getElementById('backend-dot').className = 'dot dot-red';
+    document.getElementById('backend-status').textContent = 'Offline';
+  }
+}
+
+// ═══ LOAD ALL ══════════════════════════════════════════════════════════════
+function loadAll(){
+  if(S.currentView==='overview') loadOverview();
+  else if(S.currentView==='devices') loadDevices();
+  else if(S.currentView==='callforward') { loadForwardStatuses(); loadCfHistory(); }
+  else if(S.currentView==='sms') loadSmsFeed();
+  else if(S.currentView==='checker') loadServices();
+  else if(S.currentView==='analytics') loadAnalytics();
+  else if(S.currentView==='firebase') loadFirebaseAccounts();
+  else if(S.currentView==='audit') loadAudit();
+}
+
+// ═══ OVERVIEW ══════════════════════════════════════════════════════════════
+async function loadOverview(){
+  try {
+    const [ov, online] = await Promise.allSettled([
+      api('/api/v2/analytics/overview'),
+      api('/api/v2/devices/online')
+    ]);
+    if(ov.status==='fulfilled'){
+      const d = ov.value;
+      document.getElementById('st-total').textContent = d.total_checks.toLocaleString();
+      document.getElementById('st-active').textContent = d.verdict_active.toLocaleString();
+      document.getElementById('st-empty').textContent = d.verdict_empty.toLocaleString();
+      document.getElementById('st-fwd').textContent = d.call_forward_commands.toLocaleString();
+      document.getElementById('st-fb').textContent = d.firebase_accounts.toLocaleString();
+      document.getElementById('st-sms').textContent = d.sms_events_total.toLocaleString();
+      document.getElementById('st-today').textContent = d.active_last_24h.toLocaleString();
+      const ts = document.getElementById('top-services');
+      ts.innerHTML = d.top_services.map(s=>`
+        <div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--border)">
+          <span style="flex:1;font-size:13px">${s.service}</span>
+          <div style="flex:2"><div class="progress-bar"><div class="progress-fill" style="width:${Math.min(100,s.count/(d.top_services[0]?.count||1)*100)}%"></div></div></div>
+          <span style="font-size:12px;color:var(--muted);min-width:40px;text-align:right">${s.count}</span>
+        </div>`).join('') || '<div style="color:var(--muted);padding:16px">No data yet</div>';
+    }
+    if(online.status==='fulfilled'){
+      const count = online.value.count || 0;
+      document.getElementById('st-online').textContent = count;
+      document.getElementById('nb-devices').textContent = count;
+    }
+  } catch(e){ console.error('overview',e); }
+}
+
+// ═══ DEVICES ══════════════════════════════════════════════════════════════
+async function loadDevices(){
+  const grid = document.getElementById('device-grid');
+  grid.innerHTML = '<div class="card" style="text-align:center;padding:40px"><div class="spinner"></div></div>';
+  try {
+    const r = await api('/api/v2/devices/online');
+    S.devices = r.online || [];
+    document.getElementById('nb-devices').textContent = S.devices.length;
+    renderDevices(S.devices);
+    // Populate call log select
+    const sel = document.getElementById('calllog-device');
+    sel.innerHTML = '<option value="">Select device…</option>' +
+      S.devices.map(d=>`<option value="${d.device_key}">${d.name||d.device_key} ${d.phone?'('+d.phone+')':''}</option>`).join('');
+  } catch(e){ grid.innerHTML = `<div class="card" style="color:var(--red);padding:20px">Error: ${e.message}</div>`; }
+}
+
+function filterDevices(q){
+  const onlyOnline = document.getElementById('online-only').checked;
+  let list = S.devices;
+  if(q) list = list.filter(d=>(d.name+d.phone+d.device_key+d.model).toLowerCase().includes(q.toLowerCase()));
+  renderDevices(list);
+}
+
+function renderDevices(list){
+  const grid = document.getElementById('device-grid');
+  if(!list.length){ grid.innerHTML='<div class="card" style="padding:40px;text-align:center;color:var(--muted)">No devices found</div>'; return; }
+  grid.innerHTML = list.map(d=>`
+    <div class="device-card" onclick="openDeviceModal('${d.device_key}','${d.host}')">
+      <div class="dc-header">
+        <div class="dc-avatar">${(d.name||'?')[0].toUpperCase()}</div>
+        <div>
+          <div class="dc-name">${d.name||'Unknown'}</div>
+          <div class="dc-id">${d.phone||d.device_key.slice(0,12)}</div>
+        </div>
+        <div class="dc-status"><span class="badge badge-green">● Online</span></div>
+      </div>
+      <div class="dc-row" style="margin-top:8px"><span style="color:var(--muted)">Model</span><span>${d.model||'—'}</span></div>
+      <div class="dc-row"><span style="color:var(--muted)">Host</span><span style="font-size:11px">${d.host||'—'}</span></div>
+      <div class="dc-row"><span style="color:var(--muted)">Actions</span>
+        <div style="display:flex;gap:6px">
+          <button class="tb-btn" style="padding:3px 8px;font-size:11px" onclick="event.stopPropagation();quickForward('${d.device_key}')">📡 Forward</button>
+          <button class="tb-btn" style="padding:3px 8px;font-size:11px" onclick="event.stopPropagation();viewDeviceSms('${d.device_key}')">SMS</button>
+        </div>
+      </div>
+    </div>`).join('');
+}
+
+async function openDeviceModal(deviceKey, host){
+  document.getElementById('modal-title').textContent = deviceKey;
+  document.getElementById('modal-content').innerHTML = '<div class="spinner"></div>';
+  document.getElementById('device-modal').classList.add('open');
+  try {
+    const [sim, fwd] = await Promise.allSettled([
+      api(`/api/v2/devices/sim-info?device_key=${encodeURIComponent(deviceKey)}`),
+      api('/api/v2/call-forward/status')
+    ]);
+    const simInfo = sim.status==='fulfilled' ? sim.value.sim : {};
+    const fwdStat = fwd.status==='fulfilled' ? (fwd.value.statuses||[]).find(x=>x.device_key===deviceKey) : null;
+    document.getElementById('modal-content').innerHTML = `
+      <div class="form-row" style="margin-bottom:0">
+        <div class="stat" style="flex:1"><div class="stat-label">SIM 1</div><div style="font-weight:600">${simInfo.sim1||'—'}</div><div class="stat-sub">${simInfo.sim1_carrier||''}</div></div>
+        <div class="stat" style="flex:1"><div class="stat-label">SIM 2</div><div style="font-weight:600">${simInfo.sim2||'—'}</div><div class="stat-sub">${simInfo.sim2_carrier||''}</div></div>
+      </div>
+      <div class="stat" style="margin-top:12px">
+        <div class="stat-label">Call Forwarding</div>
+        <div style="font-weight:600;margin-top:4px">${fwdStat?.status||'Unknown'}</div>
+      </div>
+      <div style="display:flex;gap:8px;margin-top:14px">
+        <button class="btn btn-primary" onclick="showView('callforward',document.querySelector('[data-view=callforward]'));closeModal();document.getElementById('cf-device').value='${deviceKey}'">Set Forwarding</button>
+        <button class="btn btn-ghost" onclick="closeModal()">Close</button>
+      </div>`;
+  } catch(e){ document.getElementById('modal-content').innerHTML = `<div style="color:var(--red)">${e.message}</div>`; }
+}
+
+function closeModal(){ document.getElementById('device-modal').classList.remove('open'); }
+
+// ═══ CALL FORWARDING ══════════════════════════════════════════════════════
+async function populateCfDeviceSelect(){
+  const sel = document.getElementById('cf-device');
+  if(S.devices.length){
+    sel.innerHTML = '<option value="">Select device…</option>' +
+      S.devices.map(d=>`<option value="${d.device_key}">${d.name||d.device_key} ${d.phone?'('+d.phone+')':''}</option>`).join('');
+  } else {
+    try {
+      const r = await api('/api/v2/devices/online');
+      S.devices = r.online || [];
+      sel.innerHTML = '<option value="">Select device…</option>' +
+        S.devices.map(d=>`<option value="${d.device_key}">${d.name||d.device_key} ${d.phone?'('+d.phone+')':''}</option>`).join('');
+    } catch(e){}
+  }
+}
+
+function quickForward(deviceKey){
+  showView('callforward', document.querySelector('[data-view=callforward]'));
+  setTimeout(()=>{ document.getElementById('cf-device').value = deviceKey; }, 100);
+}
+
+function toggleForwardNumber(){
+  const action = document.getElementById('cf-action').value;
+  document.getElementById('cf-num-group').style.display = action==='ACTIVATE' ? '' : 'none';
+}
+
+async function sendCallForward(){
+  const device_key = document.getElementById('cf-device').value;
+  const action = document.getElementById('cf-action').value;
+  const forward_number = document.getElementById('cf-number').value.replace(/\D/g,'');
+  const sim = document.querySelector('input[name=sim]:checked')?.value || '1';
+  if(!device_key){ notify('Select a device','err'); return; }
+  if(action==='ACTIVATE' && forward_number.length < 10){ notify('Enter valid number','err'); return; }
+  document.getElementById('cf-result').textContent = `Sending ${action} command…`;
+  try {
+    const r = await api('/api/v2/call-forward/command', {
+      method:'POST', body:JSON.stringify({device_key, action, forward_number, sim:parseInt(sim)})
+    });
+    document.getElementById('cf-result').textContent = r.sent
+      ? `✓ Command sent — device will execute USSD (${action}${action==='ACTIVATE'?' → '+forward_number:''})`
+      : `✗ Not sent`;
+    notify(r.sent ? 'Command sent' : 'Failed to send', r.sent?'ok':'err');
+    setTimeout(loadForwardStatuses, 1500);
+  } catch(e){ document.getElementById('cf-result').textContent = `✗ ${e.message}`; notify(e.message,'err'); }
+}
+
+async function loadForwardStatuses(){
+  document.getElementById('fwd-status-table').innerHTML = '<div style="padding:20px;text-align:center"><div class="spinner"></div></div>';
+  try {
+    const r = await api('/api/v2/call-forward/status');
+    S.forwardStatuses = r.statuses || [];
+    if(!S.forwardStatuses.length){
+      document.getElementById('fwd-status-table').innerHTML = '<div style="padding:20px;text-align:center;color:var(--muted)">No forwarding data found in Firebase</div>';
+      return;
+    }
+    document.getElementById('fwd-status-table').innerHTML = `
+      <table><thead><tr><th>Device</th><th>Host</th><th>Status</th><th>Active</th></tr></thead>
+      <tbody>${S.forwardStatuses.map(s=>`
+        <tr>
+          <td style="font-family:monospace;font-size:11px">${s.device_key}</td>
+          <td style="font-size:11px;color:var(--muted)">${s.host}</td>
+          <td>${s.status}</td>
+          <td>${s.active ? '<span class="badge badge-green">Active</span>' : '<span class="badge badge-gray">Inactive</span>'}</td>
+        </tr>`).join('')}
+      </tbody></table>`;
+  } catch(e){ document.getElementById('fwd-status-table').innerHTML = `<div style="padding:16px;color:var(--red)">${e.message}</div>`; }
+}
+
+async function loadCfHistory(){
+  try {
+    const r = await api('/api/v2/call-forward/history?limit=20');
+    document.getElementById('cf-history').innerHTML = r.history.map(h=>`
+      <div class="log-line">
+        <span class="log-time">${h.at.slice(0,19).replace('T',' ')}</span>
+        <span class="log-action">${h.action}</span>
+        <span class="log-detail">${h.detail}</span>
+      </div>`).join('') || '<div style="padding:16px;color:var(--muted)">No history</div>';
+  } catch(e){}
+}
+
+function selectAllOnline(){
+  S.bulkSelected = new Set(S.forwardStatuses.map(s=>s.device_key));
+  document.getElementById('bulk-selected').textContent = `${S.bulkSelected.size} devices selected`;
+}
+
+async function sendBulkForward(){
+  if(!S.bulkSelected.size){ notify('Select devices first','err'); return; }
+  const number = document.getElementById('bulk-number').value.replace(/\D/g,'');
+  const action = document.getElementById('bulk-action').value;
+  if(number.length<10){ notify('Enter valid number','err'); return; }
+  try {
+    const r = await api('/api/v2/call-forward/bulk',{method:'POST',body:JSON.stringify({device_keys:[...S.bulkSelected],forward_number:number,action,sim:1})});
+    notify(`Queued ${r.total} commands`,'ok');
+  } catch(e){ notify(e.message,'err'); }
+}
+
+// ═══ SMS FEED ═════════════════════════════════════════════════════════════
+async function loadSmsFeed(){
+  const list = document.getElementById('sms-list');
+  list.innerHTML = '<div style="padding:20px;text-align:center"><div class="spinner"></div></div>';
+  try {
+    const r = await api('/api/sms/feed?limit=100');
+    S.smsFeed = r.feed || r || [];
+    document.getElementById('nb-sms').textContent = S.smsFeed.length;
+    filterSms('');
+  } catch(e){ list.innerHTML = `<div style="padding:16px;color:var(--red)">${e.message}</div>`; }
+}
+
+function filterSms(q){
+  const otpOnly = document.getElementById('otp-only').checked;
+  let list = S.smsFeed;
+  if(q) list = list.filter(s=>(s.sender+s.body).toLowerCase().includes(q.toLowerCase()));
+  if(otpOnly) list = list.filter(s=>s.isOtp||/\b\d{4,8}\b/.test(s.body||''));
+  const el = document.getElementById('sms-list');
+  if(!list.length){ el.innerHTML='<div style="padding:30px;text-align:center;color:var(--muted)">No messages</div>'; return; }
+  el.innerHTML = list.slice(0,100).map(s=>{
+    const otp = s.otp || (s.body||'').match(/\b(\d{4,8})\b/)?.[1] || '';
+    return `<div class="sms-item">
+      <div>
+        <div class="sms-sender">${s.sender||'Unknown'} <span style="color:var(--muted);font-weight:400;font-size:11px">· ${s.device_name||s.device_id||''}</span></div>
+        <div class="sms-body">${s.body||''}</div>
+        ${otp?`<span class="sms-otp">OTP: ${otp}</span>`:''}
+      </div>
+      <div>
+        <div class="sms-time">${(s.at||s.timestamp||'').slice(0,16).replace('T',' ')}</div>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function viewDeviceSms(deviceKey){
+  document.getElementById('sms-device-filter').value = deviceKey;
+  showView('sms', document.querySelector('[data-view=sms]'));
+}
+
+// ═══ CALL LOG ═════════════════════════════════════════════════════════════
+async function populateCallLogSelect(){
+  if(!S.devices.length) await loadDevices().catch(()=>{});
+  const sel = document.getElementById('calllog-device');
+  sel.innerHTML = '<option value="">Select device…</option>' +
+    S.devices.map(d=>`<option value="${d.device_key}">${d.name||d.device_key} ${d.phone?'('+d.phone+')':''}</option>`).join('');
+}
+
+async function loadCallLog(){
+  const deviceKey = document.getElementById('calllog-device').value;
+  const typeFilter = document.getElementById('calllog-type').value;
+  if(!deviceKey) return;
+  const el = document.getElementById('call-log-list');
+  el.innerHTML = '<div style="padding:20px;text-align:center"><div class="spinner"></div></div>';
+  try {
+    const r = await api(`/api/v2/devices/call-log?device_key=${encodeURIComponent(deviceKey)}&limit=50`);
+    let entries = r.call_log || [];
+    if(typeFilter) entries = entries.filter(e=>e.type===typeFilter);
+    if(!entries.length){ el.innerHTML='<div style="padding:20px;text-align:center;color:var(--muted)">No call log data for this device</div>'; return; }
+    el.innerHTML = entries.map(e=>{
+      const ic = e.type==='INCOMING'?'call-icon-in':e.type==='OUTGOING'?'call-icon-out':'call-icon-miss';
+      const sym = e.type==='INCOMING'?'↙':e.type==='OUTGOING'?'↗':'✕';
+      const dur = e.duration ? `${Math.floor(e.duration/60)}m ${e.duration%60}s` : '—';
+      const t = e.time ? new Date(e.time).toLocaleString() : '—';
+      return `<div class="call-item">
+        <div class="call-icon ${ic}">${sym}</div>
+        <div>
+          <div class="call-num">${e.number||'Unknown'}</div>
+          <div class="call-name">${e.name||''}</div>
+        </div>
+        <div style="margin-left:auto;text-align:right">
+          <div class="call-dur">${dur}</div>
+          <div class="call-time">${t}</div>
+        </div>
+      </div>`;
+    }).join('');
+  } catch(e){ el.innerHTML = `<div style="padding:16px;color:var(--red)">${e.message}</div>`; }
+}
+
+// ═══ CHECKER ══════════════════════════════════════════════════════════════
+async function loadServices(){
+  try {
+    const r = await api('/api/services');
+    const opts = (r.services||[]).map(s=>`<option value="${s}">${s}</option>`).join('');
+    document.getElementById('chk-service').innerHTML = opts;
+    document.getElementById('bulk-chk-service').innerHTML = opts;
+  } catch(e){}
+}
+
+async function doCheck(){
+  const service = document.getElementById('chk-service').value;
+  const number = document.getElementById('chk-number').value.replace(/\D/g,'');
+  if(!service||number.length<10){ notify('Fill service and number','err'); return; }
+  document.getElementById('chk-result').textContent = 'Checking…';
+  try {
+    const r = await api('/api/check', {method:'POST', body:JSON.stringify({service,number})});
+    const badge = r.verdict==='ACTIVE'?'badge-green':'badge-red';
+    document.getElementById('chk-result').innerHTML = `
+      <span class="badge ${badge}">${r.verdict}</span>
+      ${r.operator?' · <span style="color:var(--muted)">'+r.operator+'</span>':''} · cached: ${r.cached?'Yes':'No'}`;
+    loadCheckResults();
+  } catch(e){ document.getElementById('chk-result').textContent = `Error: ${e.message}`; }
+}
+
+async function doBulkCheck(){
+  const service = document.getElementById('bulk-chk-service').value;
+  const raw = document.getElementById('bulk-numbers').value;
+  const numbers = raw.split(/[\n,]+/).map(n=>n.replace(/\D/g,'')).filter(n=>n.length>=10);
+  if(!service||!numbers.length){ notify('Select service and add numbers','err'); return; }
+  notify(`Sending bulk check for ${numbers.length} numbers…`);
+  try {
+    await api('/api/check/bulk', {method:'POST', body:JSON.stringify({service,numbers})});
+    notify('Bulk check queued','ok');
+    setTimeout(loadCheckResults, 2000);
+  } catch(e){ notify(e.message,'err'); }
+}
+
+async function loadCheckResults(){
+  try {
+    const r = await api('/api/checks/history?limit=30');
+    const tbody = document.getElementById('check-results');
+    tbody.innerHTML = (r.rows||r||[]).map(c=>`
+      <tr>
+        <td>${c.service}</td>
+        <td style="font-family:monospace">${c.number}</td>
+        <td><span class="badge ${c.verdict==='ACTIVE'?'badge-green':'badge-red'}">${c.verdict}</span></td>
+        <td style="color:var(--muted)">${c.operator||'—'}</td>
+        <td style="color:var(--muted);font-size:11px">${(c.checked_at||'').slice(0,16).replace('T',' ')}</td>
+      </tr>`).join('');
+  } catch(e){}
+}
+
+// ═══ ANALYTICS ════════════════════════════════════════════════════════════
+async function loadAnalytics(){
+  try {
+    const [tl, ov] = await Promise.all([
+      api('/api/v2/analytics/timeline?hours=24'),
+      api('/api/v2/analytics/overview')
+    ]);
+    // Timeline bar chart
+    const data = tl.timeline || [];
+    const max = Math.max(...data.map(d=>d.count),1);
+    const chart = document.getElementById('timeline-chart');
+    chart.innerHTML = `<div style="display:flex;align-items:flex-end;gap:3px;height:120px;padding:0 4px">
+      ${data.map(d=>`
+        <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:2px" title="${d.hour}: ${d.count}">
+          <div style="font-size:9px;color:var(--muted)">${d.count}</div>
+          <div style="width:100%;background:linear-gradient(180deg,var(--accent),var(--accent2));border-radius:3px 3px 0 0;height:${Math.round(d.count/max*100)}px;min-height:2px"></div>
+        </div>`).join('')}
+    </div><div style="font-size:10px;color:var(--muted);padding:4px;text-align:center">Last 24 hours (UTC)</div>`;
+
+    // Verdict breakdown
+    const total = (ov.verdict_active||0) + (ov.verdict_empty||0);
+    const actPct = total ? Math.round(ov.verdict_active/total*100) : 0;
+    document.getElementById('verdict-breakdown').innerHTML = `
+      <div style="margin-bottom:10px"><div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px">
+        <span>Active</span><span style="color:var(--green)">${ov.verdict_active} (${actPct}%)</span></div>
+        <div class="progress-bar"><div class="progress-fill" style="width:${actPct}%;background:var(--green)"></div></div></div>
+      <div><div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px">
+        <span>Empty</span><span style="color:var(--red)">${ov.verdict_empty} (${100-actPct}%)</span></div>
+        <div class="progress-bar"><div class="progress-fill" style="width:${100-actPct}%;background:var(--red)"></div></div></div>`;
+
+    // Top services
+    document.getElementById('analytics-services').innerHTML = ov.top_services.slice(0,8).map(s=>`
+      <div style="display:flex;justify-content:space-between;padding:6px 0;border-top:1px solid var(--border);font-size:12px">
+        <span>${s.service}</span><span style="color:var(--muted)">${s.count}</span>
+      </div>`).join('');
+  } catch(e){ console.error('analytics',e); }
+}
+
+// ═══ FIREBASE ACCOUNTS ════════════════════════════════════════════════════
+async function loadFirebaseAccounts(){
+  try {
+    const r = await api('/api/firebase/accounts');
+    const list = document.getElementById('firebase-accounts-list');
+    const accounts = r.accounts || [];
+    if(!accounts.length){ list.innerHTML='<div style="color:var(--muted);padding:16px">No Firebase accounts connected</div>'; return; }
+    list.innerHTML = `<table style="width:100%"><thead><tr><th>Host</th><th>URL</th><th>Added</th><th></th></tr></thead>
+      <tbody>${accounts.map(a=>`<tr>
+        <td style="font-family:monospace;font-size:11px">${a.host}</td>
+        <td style="font-size:11px;color:var(--muted)">${a.database_url}</td>
+        <td style="font-size:11px;color:var(--muted)">${(a.updated_at||'').slice(0,10)}</td>
+        <td><button class="btn-ghost btn" style="padding:3px 10px;font-size:11px;color:var(--red)" onclick="removeFirebase('${a.host}')">Remove</button></td>
+      </tr>`).join('')}</tbody></table>`;
+  } catch(e){ document.getElementById('firebase-accounts-list').innerHTML=`<div style="color:var(--red)">${e.message}</div>`; }
+}
+
+async function addFirebase(){
+  const url = document.getElementById('fb-url').value.trim();
+  const auth = document.getElementById('fb-auth').value.trim();
+  if(!url||!auth){ notify('Enter URL and auth key','err'); return; }
+  try {
+    await api('/api/firebase/accounts',{method:'POST',body:JSON.stringify({database_url:url,auth_key:auth})});
+    notify('Account added','ok');
+    document.getElementById('fb-url').value = document.getElementById('fb-auth').value = '';
+    loadFirebaseAccounts();
+  } catch(e){ notify(e.message,'err'); }
+}
+
+async function removeFirebase(host){
+  if(!confirm(`Remove ${host}?`)) return;
+  try {
+    await api(`/api/firebase/accounts/${encodeURIComponent(host)}`,{method:'DELETE'});
+    notify('Removed','ok');
+    loadFirebaseAccounts();
+  } catch(e){ notify(e.message,'err'); }
+}
+
+// ═══ AUDIT ════════════════════════════════════════════════════════════════
+let allAudit = [];
+async function loadAudit(){
+  try {
+    const r = await api('/api/audit?limit=200');
+    allAudit = r.rows || [];
+    renderAudit(allAudit);
+  } catch(e){ document.getElementById('audit-log').innerHTML=`<div style="color:var(--red)">${e.message}</div>`; }
+}
+
+function filterAudit(q){
+  renderAudit(q ? allAudit.filter(r=>r.action.includes(q)||r.detail.includes(q)) : allAudit);
+}
+
+function renderAudit(rows){
+  document.getElementById('audit-log').innerHTML = rows.map(r=>`
+    <div class="log-line">
+      <span class="log-time">${r.at.slice(0,19).replace('T',' ')}</span>
+      <span class="log-action">${r.action}</span>
+      <span class="log-detail">${r.detail}</span>
+    </div>`).join('') || '<div style="padding:16px;color:var(--muted)">No audit entries</div>';
+}
+
+function exportCsv(path){
+  const a = document.createElement('a');
+  a.href = path + (S.token ? `?key=${S.token}` : '');
+  a.download = path.split('/').pop();
+  a.click();
+}
+</script>
+</body>
+</html>
