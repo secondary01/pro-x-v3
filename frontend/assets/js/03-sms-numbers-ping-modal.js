@@ -64,7 +64,35 @@ const _proxAuthHdr=(extra={})=>{try{const tk=localStorage.getItem('prox_dashboar
    if(!token&&forcePrompt){token=(window.prompt('Enter PRO X Dashboard Token (DASHBOARD_TOKEN)')||'').trim();if(token){try{localStorage.setItem('prox_dashboard_token',token);localStorage.setItem('prox_v3_tok',token);}catch{}}}
    return token;
  }
- async function api(path,init={}){
+ // Small toast for immediate token feedback (no page reload needed).
+ function proxToast(msg,ok){
+   try{
+     let el=document.getElementById('prox-token-toast');
+     if(!el){el=document.createElement('div');el.id='prox-token-toast';el.style.cssText='position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:9999;padding:10px 16px;border-radius:10px;font-size:13px;font-weight:700;color:#fff;box-shadow:0 8px 30px rgba(0,0,0,.5)';document.body.append(el);}
+     el.style.background=ok?'#15803d':'#b91c1c';el.textContent=msg;el.style.display='block';
+     clearTimeout(el.__t);el.__t=setTimeout(()=>{el.style.display='none';},4000);
+   }catch{}
+ }
+ async function verifyDashboardToken(token){
+   // /api/stats is protected: 200 means the token works, 401 means it does not.
+   try{
+     const r=await fetch('/api/stats',{headers:{Accept:'application/json',Authorization:'Bearer '+token}});
+     return r.ok;
+   }catch{return false;}
+ }
+ // Prompt for a token, verify it immediately, and report success/failure.
+ // A wrong token is cleared again so a stale token never lingers.
+ async function promptDashboardToken(){
+   const token=(window.prompt('Enter PRO X Dashboard Token (DASHBOARD_TOKEN)')||'').trim();
+   if(!token)return '';
+   try{localStorage.setItem('prox_dashboard_token',token);localStorage.setItem('prox_v3_tok',token);}catch{}
+   const ok=await verifyDashboardToken(token);
+   if(ok){proxToast('Dashboard token accepted ✓',true);return token;}
+   try{localStorage.removeItem('prox_dashboard_token');localStorage.removeItem('prox_v3_tok');}catch{}
+   proxToast('Token not accepted — check the token and try again.',false);
+   return '';
+ }
+ async function api(path,init={},_retried=false){
    let last='No API route responded';
    for(const url of apiCandidates(path)){
      try{
@@ -74,6 +102,13 @@ const _proxAuthHdr=(extra={})=>{try{const tk=localStorage.getItem('prox_dashboar
        let data={};
        try{data=raw?JSON.parse(raw):{}}catch{data={detail:raw.slice(0,300)}}
        if(response.ok)return data;
+       // 401: no (or wrong) token. Ask once, verify immediately, and retry
+       // the same call — success/failure is shown at once, no reload needed.
+       if(response.status===401&&!_retried){
+         const fresh=await promptDashboardToken();
+         if(fresh)return api(path,init,true);
+         throw new Error('Dashboard token was not accepted (401). Check the token and try again.');
+       }
        last=`${url} · HTTP ${response.status} · ${data.detail||raw||'Request failed'}`;
        if(![400,404,405].includes(response.status))break;
      }catch(error){last=error.message||String(error)}
@@ -1133,7 +1168,7 @@ window.proxOpenBulkConnectModal = (currentAccounts, saveAccountsFn, connectAllFn
     // --- TAB 1: BULK URLS + MULTI-APK / FILE EXTRACTOR + LIVE SCANNER ---
     const sub = document.createElement('p');
     sub.className = 'prox-modal-sub';
-    sub.textContent = 'Ek saath jitne chaho Firebase URLs paste karo YA multiple .APK / .JSON / .TXT files drop karo. Sabhi ke liye Default Secret Key "123" automatic set hai!';
+    sub.textContent = 'Paste as many Firebase URLs as you like, or drop multiple .APK / .JSON / .TXT files. Enter the auth key for these databases below — leave it blank only if a database needs no key.';
     bulkContainer.append(sub);
 
     // Multi-file APK / JSON / TXT dropzone
@@ -1160,12 +1195,13 @@ window.proxOpenBulkConnectModal = (currentAccounts, saveAccountsFn, connectAllFn
     keyRow.style.cssText = 'display:flex;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap';
     const keyLbl = document.createElement('span');
     keyLbl.style.cssText = 'font-size:12px;font-weight:700;color:#94a3b8;white-space:nowrap';
-    keyLbl.textContent = 'Default Auth Key:';
+    keyLbl.textContent = 'Auth Key:';
     const keyInp = document.createElement('input');
-    keyInp.type = 'text';
+    keyInp.type = 'password';
     keyInp.className = 'prox-modal-input';
     keyInp.style.cssText = 'flex:1;min-width:110px';
-    keyInp.value = '123';
+    keyInp.value = '';
+    keyInp.placeholder = 'Paste the database auth key';
 
     const scanBtn = document.createElement('button');
     scanBtn.type = 'button';
@@ -1247,7 +1283,7 @@ window.proxOpenBulkConnectModal = (currentAccounts, saveAccountsFn, connectAllFn
       if (uniqueNew.length > 0) {
         const cur = urlArea.value.trim();
         urlArea.value = (cur ? cur + '\n' : '') + uniqueNew.join('\n');
-        status.textContent = `✅ Extracted ${uniqueNew.length} Firebase URL(s) from ${files.length} file(s)! Default Key: "123"`;
+        status.textContent = `✅ Extracted ${uniqueNew.length} Firebase URL(s) from ${files.length} file(s)!`;
       } else {
         status.textContent = `⚠️ No Firebase Realtime Database URLs found in selected file(s).`;
       }
@@ -1256,10 +1292,10 @@ window.proxOpenBulkConnectModal = (currentAccounts, saveAccountsFn, connectAllFn
 
     // Live URL Scanner
     scanBtn.addEventListener('click', async () => {
-      const defaultKey = (keyInp.value || '').trim() || '123';
+      const defaultKey = (keyInp.value || '').trim();
       const parsed = parseInputUrls(urlArea.value, defaultKey);
       if (!parsed.length) {
-        status.textContent = '⚠️ Pehle kam se kam 1 valid Firebase URL daalo!';
+        status.textContent = '⚠️ Please paste at least 1 valid Firebase URL first!';
         return;
       }
       scanBtn.disabled = true;
@@ -1312,10 +1348,10 @@ window.proxOpenBulkConnectModal = (currentAccounts, saveAccountsFn, connectAllFn
     });
 
     const processBulk = async (autoConnect) => {
-      const defaultKey = (keyInp.value || '').trim() || '123';
+      const defaultKey = (keyInp.value || '').trim();
       const parsed = parseInputUrls(urlArea.value, defaultKey);
       if (!parsed.length) {
-        status.textContent = '⚠️ Valid Firebase URLs (.firebaseio.com / .firebasedatabase.app) nahi mile!';
+        status.textContent = '⚠️ No valid Firebase URLs (.firebaseio.com / .firebasedatabase.app) found!';
         return;
       }
       let existing = Array.isArray(currentAccounts) ? [...currentAccounts] : [];
@@ -1352,7 +1388,7 @@ window.proxOpenBulkConnectModal = (currentAccounts, saveAccountsFn, connectAllFn
         }).finally(() => clearTimeout(t));
       } catch {}
 
-      status.textContent = `✅ Saved ${parsed.length} Firebase URL(s) with key "${defaultKey}"!`;
+      status.textContent = `✅ Saved ${parsed.length} Firebase URL(s)!`;
       if (autoConnect) {
         dismiss();
         if (typeof connectAllFn === 'function') {
@@ -1369,7 +1405,7 @@ window.proxOpenBulkConnectModal = (currentAccounts, saveAccountsFn, connectAllFn
     // --- TAB 2: FIREBASE CLOUD JSON UPLOAD & FULL DB BACKUP ---
     const cloudSub = document.createElement('p');
     cloudSub.className = 'prox-modal-sub';
-    cloudSub.textContent = 'Kisi bhi Firebase Database me direct JSON data (/clients, /messages, etc.) upload/push karo, ya connected Firebase DB ka pura JSON backup download karo:';
+    cloudSub.textContent = 'Upload or push JSON data directly into any Firebase Database (/clients, /messages, etc.), or download a full JSON backup of a connected Firebase database:';
     cloudContainer.append(cloudSub);
 
     const dbUrlInp = document.createElement('input');
@@ -1386,10 +1422,10 @@ window.proxOpenBulkConnectModal = (currentAccounts, saveAccountsFn, connectAllFn
     cloudMetaRow.style.cssText = 'display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:8px';
 
     const dbKeyInp = document.createElement('input');
-    dbKeyInp.type = 'text';
+    dbKeyInp.type = 'password';
     dbKeyInp.className = 'prox-modal-input';
-    dbKeyInp.placeholder = 'Auth Key (123)';
-    dbKeyInp.value = '123';
+    dbKeyInp.placeholder = 'Auth Key';
+    dbKeyInp.value = '';
 
     const nodePathInp = document.createElement('input');
     nodePathInp.type = 'text';
@@ -1472,7 +1508,7 @@ window.proxOpenBulkConnectModal = (currentAccounts, saveAccountsFn, connectAllFn
           headers:_proxAuthHdr({ 'Content-Type': 'application/json' }),
           body: JSON.stringify({
             database_url: targetUrl,
-            auth_key: dbKeyInp.value.trim() || '123',
+            auth_key: dbKeyInp.value.trim(),
             node_path: nodePathInp.value.trim() || 'clients',
             method: methodSel.value,
             data: parsedJson

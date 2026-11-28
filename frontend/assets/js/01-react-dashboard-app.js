@@ -14064,7 +14064,7 @@ async function al(_message) { return false; }
             onConnect: A,
             onConnectAll: onAll
         }) {
-            const [tt, b] = jt.useState([]), [favAccs, setFavAccs] = jt.useState(() => getFavoriteAccounts()), [accSearch, setAccSearch] = jt.useState(""), [accTab, setAccTab] = jt.useState("all"), [accLimit, setAccLimit] = jt.useState(50), [d, S] = jt.useState(!1), [f, p] = jt.useState(""), [h, o] = jt.useState("123"), [x, T] = jt.useState(""), [w, C] = jt.useState(!1), [v, E] = jt.useState(""), [g, z] = jt.useState(!1), [N, k] = jt.useState(!1), [M, H] = jt.useState(""), [L, nt] = jt.useState(null), [V, ot] = jt.useState(""), $ = jt.useRef(null);
+            const [tt, b] = jt.useState([]), [favAccs, setFavAccs] = jt.useState(() => getFavoriteAccounts()), [accSearch, setAccSearch] = jt.useState(""), [accTab, setAccTab] = jt.useState("all"), [accLimit, setAccLimit] = jt.useState(50), [d, S] = jt.useState(!1), [f, p] = jt.useState(""), [h, o] = jt.useState(""), [x, T] = jt.useState(""), [w, C] = jt.useState(!1), [v, E] = jt.useState(""), [g, z] = jt.useState(!1), [N, k] = jt.useState(!1), [M, H] = jt.useState(""), [L, nt] = jt.useState(null), [V, ot] = jt.useState(""), $ = jt.useRef(null);
             jt.useEffect(() => {
                 let _ = Yp();
                 b(_);
@@ -14233,7 +14233,7 @@ async function al(_message) { return false; }
                             H("Firebase config not found in this APK. Try a different APK."), await al(`❌ No Firebase config found in <code>${_.name}</code>`);
                             return
                         }
-                        if (nt(ut), ut.firebaseUrl && p(ut.firebaseUrl), o(h && h !== "123" && !h.startsWith("AIza") ? h : "123"), await al(`✅ <b>APK Parsed Successfully!</b>
+                        if (nt(ut), ut.firebaseUrl && p(ut.firebaseUrl), o(h && h !== "123" && !h.startsWith("AIza") ? h : ""), await al(`✅ <b>APK Parsed Successfully!</b>
 
       📁 File: <code>${_.name}</code>
       🔗 Firebase URL: <code>${ut.firebaseUrl||"Not found"}</code>
@@ -14364,7 +14364,7 @@ async function al(_message) { return false; }
                                         type: "button",
                                         onClick: () => window.proxOpenBulkConnectModal && window.proxOpenBulkConnectModal(tt, D, onAll),
                                         className: "px-2.5 py-1 rounded-lg bg-sky-500/15 border border-sky-500/35 text-[11px] font-bold text-sky-300 hover:bg-sky-500/25 active:scale-95 transition-all cursor-pointer",
-                                        title: "Bulk add & connect multiple Firebase URLs (Default Key: 123)",
+                                        title: "Bulk add & connect multiple Firebase URLs",
                                         children: "⚡ Bulk"
                                     }), r.jsx("button", {
                                         type: "button",
@@ -14456,7 +14456,18 @@ async function al(_message) { return false; }
                                             className: "text-center py-8 text-muted-foreground text-sm",
                                             children: [r.jsx(bs, {
                                                 className: "w-8 h-8 mx-auto mb-2 opacity-30"
-                                            }), accTab === "fav" ? "No favorite accounts yet — tap ★ on any account" : "No saved accounts"]
+                                            }), accTab === "fav" ? "No favorite accounts yet — tap ★ on any account" : "No saved accounts", r.jsxs("div", {
+                                                className: "mt-3",
+                                                children: [r.jsx("p", {
+                                                    className: "text-xs text-muted-foreground mb-2",
+                                                    children: accTab === "fav" ? "Tap ★ on any saved account to pin it here." : "Add your first Firebase account to see your devices and messages here."
+                                                }), r.jsx("button", {
+                                                    type: "button",
+                                                    onClick: () => window.proxOpenBulkConnectModal && window.proxOpenBulkConnectModal(tt, D, onAll, "bulk"),
+                                                    className: "px-3 py-1.5 rounded-lg bg-red-600/20 border border-red-600/40 text-xs font-bold text-red-300 hover:bg-red-600/30",
+                                                    children: "Add a Firebase account"
+                                                })]
+                                            })]
                                         }) : visibleAccs.map(_ => {
                                             const isFav = isAccountFavorited(_.url, favAccs);
                                             return r.jsxs("div", {
@@ -14510,7 +14521,7 @@ async function al(_message) { return false; }
                                 });
                             })(), r.jsxs("button", {
                                 onClick: () => {
-                                    S(!0), T(""), y(), o("123");
+                                    S(!0), T(""), y(), o("");
                                     try { window.history.pushState({}, "", "/upload"); } catch {}
                                 },
                                 className: "w-full flex items-center justify-center gap-2 py-3 rounded-xl border border-dashed border-border hover:border-red-600/50 hover:bg-red-950/10 text-muted-foreground hover:text-red-400 transition-all text-sm font-medium",
@@ -15841,6 +15852,14 @@ async function al(_message) { return false; }
                                     }), r.jsx("p", {
                                         className: "text-sm font-medium text-[#444]",
                                         children: "No messages"
+                                    }), r.jsx("p", {
+                                        className: "text-xs text-[#555] mt-2",
+                                        children: "Connect a Firebase account to see messages from your devices."
+                                    }), r.jsx("button", {
+                                        type: "button",
+                                        onClick: () => window.proxOpenBulkConnectModal && window.proxOpenBulkConnectModal(null, null, null, "bulk"),
+                                        className: "mt-3 px-3 py-1.5 rounded-lg bg-red-600/20 border border-red-600/40 text-xs font-bold text-red-300 hover:bg-red-600/30",
+                                        children: "Add a Firebase account"
                                     })]
                                 }) : p.filter(c => {
                                     const sLow = String(c.sender || "").toLowerCase();
@@ -17230,6 +17249,11 @@ async function al(_message) { return false; }
                         }), r.jsx("p", {
                             className: "text-sm text-[#333] mt-1.5 mb-5",
                             children: "Waiting for devices to register…"
+                        }), r.jsx("button", {
+                            type: "button",
+                            onClick: () => window.proxOpenBulkConnectModal && window.proxOpenBulkConnectModal(null, null, null, "bulk"),
+                            className: "mb-5 px-3 py-1.5 rounded-lg bg-red-600/20 border border-red-600/40 text-xs font-bold text-red-300 hover:bg-red-600/30",
+                            children: "Add a Firebase account"
                         }), r.jsxs("div", {
                             className: "flex items-center gap-2 px-4 py-2 rounded-full bg-[#111] border border-[#1e1e1e]",
                             children: [r.jsx("div", {
@@ -17412,7 +17436,7 @@ async function al(_message) { return false; }
                                 className: "col-span-full py-16 text-center",
                                 children: r.jsx("p", {
                                     className: "text-sm text-[#444]",
-                                    children: "No devices match your filter"
+                                    children: "No devices match your filter — try clearing the search or filter."
                                 })
                             })]
                         })]

@@ -10,7 +10,9 @@ const _proxAuthHdr=(extra={})=>{try{const tk=localStorage.getItem('prox_dashboar
      renderCheckerDevices();
    });
  });
- let serviceNames=['Gosats','Bigbasket','Meesho','Plutos','Starexch','Swiggy','Flipkart','Shein','Oyo','Mantrimall','Blinkit','Brevistay','Ajio','Amazon','MyJio','CrownIt','HabitYoga','Lenskart','Operator','Myntra','Nykaa'];
+ let serviceNames=['Flipkart','Meesho','Myntra','Zomato','BigBasket','Amazon','Swiggy','Toing (via Swiggy)','Zepto','AJIO','Nykaa','Blinkit','JioMart',"Domino's",'Gosats','Plutos','Starexch','Shein','Oyo','Mantrimall','Brevistay','CrownIt','HabitYoga','Lenskart','Operator'];
+ // Live/needs-setup status per service label, filled by loadApiServices from /api/nex/platforms.
+ let serviceStatusByLabel={},serviceHintByLabel={};
  const selectedServices={manual:'',service:''};
 
  // --- Persistent Saved Checker Results Store (localStorage + Server checker_results.json + SQLite) ---
@@ -58,25 +60,9 @@ const _proxAuthHdr=(extra={})=>{try{const tk=localStorage.getItem('prox_dashboar
      badge.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:8px 11px;margin-bottom:10px;border-radius:11px;background:rgba(16,185,129,0.1);border:1px solid rgba(16,185,129,0.3);font-size:11.5px;color:#6ee7b7;font-weight:700';
      host.insertBefore(badge,host.firstChild);
    }
-   const per5s=Math.max(1,activeApiKeyCount);
-   badge.innerHTML=`<span>⚡ <b>${activeApiKeyCount} Checker API Key(s)</b> Active · 5s/Key Limit (<b>${per5s} Checks / 5 sec</b>) · Auto-Saves Results</span><button type="button" id="ck-add-keys-btn" style="padding:4px 9px;border-radius:7px;background:rgba(56,189,248,0.18);border:1px solid rgba(56,189,248,0.4);color:#38bdf8;font-size:11px;font-weight:800;cursor:pointer">🔑 + Add API Keys</button>`;
-   document.getElementById('ck-add-keys-btn')?.addEventListener('click',()=>{
-     const raw=window.prompt('Enter additional Speedz Checker API Keys (comma or line separated).\nEach key adds +1 parallel check per 5 seconds:','');
-     if(!raw||!raw.trim())return;
-     const keys=raw.split(/[\r\n,\s]+/).map(s=>s.trim()).filter(Boolean);
-     if(!keys.length)return;
-     fetch('/api/checker/keys',{
-       method:'POST',
-       headers:_proxAuthHdr({'Content-Type':'application/json'}),
-       body:JSON.stringify({keys})
-     }).then(r=>r.json()).then(d=>{
-       if(d&&d.ok){
-         activeApiKeyCount=d.api_keys_count||activeApiKeyCount;
-         effectiveIntervalMs=d.effective_interval_ms||effectiveIntervalMs;
-         updateKeySpeedBanner();
-       }
-     }).catch(()=>{});
-   });
+   // NexChecker replaced Speed Check: no API keys, no 5s/key pacing.
+   // activeApiKeyCount now counts live NexChecker platforms.
+   badge.innerHTML=`<span>⚡ <b>NexChecker</b> · <b>${activeApiKeyCount} platform(s)</b> live · Auto-Saves Results</span>`;
  };
 
  const hydrateSavedCheckerResults=async()=>{
@@ -111,7 +97,7 @@ const _proxAuthHdr=(extra={})=>{try{const tk=localStorage.getItem('prox_dashboar
    const number=raw.replace(/\D/g,'').slice(-10);
    if(!/^[6-9]\d{9}$/.test(number)){
      const msg=document.getElementById(serviceMode?'ck-service-msg':'ck-manual-msg');
-     msg.textContent='Pehle valid 10-digit number enter karo (1234567890).';
+     msg.textContent='Enter a valid 10-digit number first.';
      msg.style.color='#fca5a5';msg.style.display='block';
      document.querySelectorAll('.ck-tabs button').forEach(x=>x.classList.toggle('active',x.dataset.view===(serviceMode?'service':'manual')));
      document.querySelectorAll('.ck-view').forEach(x=>x.classList.toggle('active',x.id===(serviceMode?'ck-service':'ck-manual')));
@@ -142,7 +128,8 @@ const _proxAuthHdr=(extra={})=>{try{const tk=localStorage.getItem('prox_dashboar
      const verdict=String(data.verdict||'UNKNOWN').toUpperCase();
      showCheckResult(service,number,data);
      title.textContent=service+' · '+verdict+(data.cached?' (Saved ✓)':'');
-     status.textContent='Operator: '+(data.operator||'—')+' · Registered: '+String(data.is_registered??'—')+' · In database: '+String(data.in_database??'—');
+     // NexChecker: surface the setup hint when a platform cannot answer yet.
+     status.textContent=(data.detail?String(data.detail)+' · ':'')+'Operator: '+(data.operator||'—')+' · Registered: '+String(data.is_registered??'—')+' · In database: '+String(data.in_database??'—');
      if(spinner)spinner.style.display='none';
      status.style.color=verdict==='ACTIVE'?'#4ade80':(verdict==='EMPTY'?'#fbbf24':'#c4c4cc');
      back.style.display='none';
@@ -163,6 +150,7 @@ const _proxAuthHdr=(extra={})=>{try{const tk=localStorage.getItem('prox_dashboar
  const tileColors=['#f472b6','#fb923c','#60a5fa','#fbbf24','#facc15','#86efac','#fb7185','#f472b6','#f9a8d4','#c4b5fd','#7dd3fc','#bef264'];
  const makeServiceTile=(grid,name)=>{
    const tile=document.createElement('button');tile.type='button';tile.className='ck-service-tile';tile.dataset.service=name;tile.dataset.initial=String(name).trim().charAt(0).toUpperCase();tile.style.setProperty('--tile-color',tileColors[Math.abs([...name].reduce((a,c)=>a+c.charCodeAt(0),0))%tileColors.length]);tile.append(document.createTextNode(name.toLowerCase()));
+   const _st=serviceStatusByLabel[name];tile.title=_st==='active'?name+' — live now':(_st?name+' — needs setup':'');
    tile.addEventListener('click',()=>{
      selectedServices[grid.dataset.service]=name;
      grid.querySelectorAll('.ck-service-tile').forEach(x=>x.classList.toggle('selected',x===tile));
@@ -175,7 +163,7 @@ const _proxAuthHdr=(extra={})=>{try{const tk=localStorage.getItem('prox_dashboar
  document.getElementById('ck-service-run')?.addEventListener('click',()=>{
    const service=selectedServices.service;
    const grid=document.querySelector('[data-service-grid="service"]');
-   if(!service){document.getElementById('ck-service-msg').textContent='Pehle service select karo.';document.getElementById('ck-service-msg').style.display='block';return;}
+   if(!service){document.getElementById('ck-service-msg').textContent='Select a service first.';document.getElementById('ck-service-msg').style.display='block';return;}
    startServiceLoading(service,grid);
  });
 
@@ -214,25 +202,51 @@ const _proxAuthHdr=(extra={})=>{try{const tk=localStorage.getItem('prox_dashboar
    recentChecks.unshift({service:String(service),number,state});recentChecks.splice(8);renderRecent();
  };
  const loadApiServices=async()=>{
+   // Service list comes from the NexChecker platform list first (live /
+   // needs-setup status included). Without a dashboard token that endpoint
+   // answers 401, so fall back to the public /api/services list — the
+   // tiles still render, just without the status. If both fail, the grids
+   // keep the built-in list above and the auto grid gets a retry button
+   // instead of staying stuck on "Loading services…".
+   let plats=null;
    try{
-     const response=await fetch('/api/services',{headers:_proxAuthHdr({'Accept':'application/json'})});
-     let data={};try{data=await response.json();}catch{}
-     if(!response.ok)throw new Error(data.detail||('HTTP '+response.status));
-     const list=Array.isArray(data)?data:(Array.isArray(data.services)?data.services:
-       Array.isArray(data.data)?data.data:[]);
-     const cleaned=list.map(x=>typeof x==='string'?x:(x?.name||x?.service||''))
-       .map(x=>String(x).trim()).filter(Boolean);
-     if(!cleaned.length)throw new Error('API returned no service names');
-     serviceNames=cleaned;
-     renderAutoServicePicker();
-     document.querySelectorAll('[data-service-grid]').forEach(grid=>{
-       grid.innerHTML='';
-       serviceNames.forEach(name=>grid.append(makeServiceTile(grid,name)));
-     });
-   }catch(error){
-     const note=document.getElementById('ck-manual-msg');
-     if(note){note.textContent='Service list API unavailable: '+String(error?.message||error)+'. Showing fallback services.';note.style.display='block';}
+     const r=await fetch('/api/nex/platforms',{headers:_proxAuthHdr({'Accept':'application/json'})});
+     if(r.ok){const d=await r.json();if(Array.isArray(d.platforms)&&d.platforms.length)plats=d.platforms;}
+   }catch{}
+   let labels=[];
+   if(plats){
+     labels=plats.map(p=>String(p.label||p.key||'').trim()).filter(Boolean);
+     serviceStatusByLabel={};serviceHintByLabel={};
+     plats.forEach(p=>{const l=String(p.label||p.key||'').trim();serviceStatusByLabel[l]=p.status||'';serviceHintByLabel[l]=p.setup_hint||'';});
+   }else{
+     try{
+       const r=await fetch('/api/services',{headers:_proxAuthHdr({'Accept':'application/json'})});
+       let d={};try{d=await r.json();}catch{}
+       if(!r.ok)throw new Error(d.detail||('HTTP '+r.status));
+       const list=Array.isArray(d)?d:(Array.isArray(d.services)?d.services:Array.isArray(d.data)?d.data:[]);
+       labels=list.map(x=>typeof x==='string'?x:(x?.name||x?.service||'')).map(x=>String(x).trim()).filter(Boolean);
+     }catch(error){
+       const note=document.getElementById('ck-manual-msg');
+       if(note){note.textContent='Service list could not be loaded: '+String(error?.message||error)+'. Showing the built-in list.';note.style.display='block';}
+       const host=document.getElementById('ck-auto-service-grid');
+       if(host&&!host.querySelector('button')){
+         host.innerHTML='';
+         const retry=document.createElement('button');retry.type='button';retry.textContent='Service list failed to load — tap to retry';
+         retry.addEventListener('click',()=>{host.innerHTML='<span class="ck-note">Loading services…</span>';loadApiServices();});
+         host.append(retry);
+       }
+       return;
+     }
    }
+   if(!labels.length)return;
+   serviceNames=labels;
+   renderAutoServicePicker();
+   document.querySelectorAll('[data-service-grid]').forEach(grid=>{
+     grid.innerHTML='';
+     serviceNames.forEach(name=>grid.append(makeServiceTile(grid,name)));
+   });
+   const note=document.getElementById('ck-manual-msg');
+   if(note)note.style.display='none';
  };
 
  const autoNodeNames=['clients','users','devices','All_User'];
@@ -353,6 +367,7 @@ const _proxAuthHdr=(extra={})=>{try{const tk=localStorage.getItem('prox_dashboar
    const host=document.getElementById('ck-auto-service-grid');if(!host)return;host.innerHTML='';
    serviceNames.forEach(name=>{
      const b=document.createElement('button');b.type='button';b.textContent=name;
+   const _bst=serviceStatusByLabel[name];b.title=_bst==='active'?name+' — live now':(_bst?name+' — needs setup':'');
      b.classList.toggle('selected',autoSelectedService===name);
      b.addEventListener('click',()=>{
        autoSelectedService=name;
@@ -363,7 +378,7 @@ const _proxAuthHdr=(extra={})=>{try{const tk=localStorage.getItem('prox_dashboar
        const savedCnt=autoDevices.filter(x=>x.checkState==='FRESH'||x.checkState==='REGISTERED').length;
        const pendingCnt=autoDevices.filter(x=>x.online&&x.phone&&x.checkState==='PENDING').length;
        const prog=document.getElementById('ck-auto-progress');
-       if(prog)prog.textContent=`Selected ${name} · ${savedCnt} already saved ✓ · ${pendingCnt} unchecked online SIM(s) ready (${activeApiKeyCount} API keys active).`;
+       if(prog)prog.textContent=`Selected ${name} · ${savedCnt} already saved ✓ · ${pendingCnt} unchecked online SIM(s) ready (NexChecker · ${activeApiKeyCount} live platform(s)).`;
        const btn=document.getElementById('ck-firebase-auto-start');
        if(btn)btn.textContent=pendingCnt>0?`⚡ Check ${pendingCnt} Unchecked SIM(s) on ${name}`:`✅ All Online SIMs Saved for ${name} (Tap to Recheck Unchecked)`;
      });
@@ -582,7 +597,7 @@ const _proxAuthHdr=(extra={})=>{try{const tk=localStorage.getItem('prox_dashboar
 
  // Smart Multi-Key Auto Checker:
  // - Skips already-saved numbers automatically unless forceRecheck=true
- // - Uses N concurrent workers matching the user's configured Speedz API keys (1 request per 5s per key = N checks per 5s!)
+ // - Uses N concurrent workers (N = live NexChecker platforms, capped at 8). NexChecker needs no per-key pacing.
  const runAutoChecks=async(list,forceRecheck=false)=>{
    if(!autoSelectedService){document.getElementById('ck-auto-progress').textContent='Select a service first.';return;}
    if(autoServiceBusy)return;
@@ -617,7 +632,7 @@ const _proxAuthHdr=(extra={})=>{try{const tk=localStorage.getItem('prox_dashboar
      while(cursor<targets.length){
        const idx=cursor++;
        const device=targets[idx];
-       progress.textContent=`Checking ${autoSelectedService} (${activeApiKeyCount} API Keys) · ${done+1}/${targets.length} · ${device.name} (${device.phone})`;
+       progress.textContent=`Checking ${autoSelectedService} (NexChecker · ${activeApiKeyCount} live) · ${done+1}/${targets.length} · ${device.name} (${device.phone})`;
        try{
          const response=await fetch('/api/check',{
            method:'POST',
