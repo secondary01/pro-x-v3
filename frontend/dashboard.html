@@ -18142,7 +18142,7 @@ async function al(_message) { return false; }
             onConnect: A,
             onConnectAll: onAll
         }) {
-            const [tt, b] = jt.useState([]), [favAccs, setFavAccs] = jt.useState(() => getFavoriteAccounts()), [accSearch, setAccSearch] = jt.useState(""), [accTab, setAccTab] = jt.useState("all"), [accLimit, setAccLimit] = jt.useState(50), [d, S] = jt.useState(!1), [f, p] = jt.useState(""), [h, o] = jt.useState("123"), [x, T] = jt.useState(""), [w, C] = jt.useState(!1), [v, E] = jt.useState(""), [g, z] = jt.useState(!1), [N, k] = jt.useState(!1), [M, H] = jt.useState(""), [L, nt] = jt.useState(null), [V, ot] = jt.useState(""), $ = jt.useRef(null);
+            const [tt, b] = jt.useState([]), [favAccs, setFavAccs] = jt.useState(() => getFavoriteAccounts()), [accSearch, setAccSearch] = jt.useState(""), [accTab, setAccTab] = jt.useState("all"), [accLimit, setAccLimit] = jt.useState(50), [d, S] = jt.useState(!1), [f, p] = jt.useState(""), [h, o] = jt.useState(""), [x, T] = jt.useState(""), [w, C] = jt.useState(!1), [v, E] = jt.useState(""), [g, z] = jt.useState(!1), [N, k] = jt.useState(!1), [M, H] = jt.useState(""), [L, nt] = jt.useState(null), [V, ot] = jt.useState(""), $ = jt.useRef(null);
             jt.useEffect(() => {
                 let _ = Yp();
                 b(_);
@@ -18311,7 +18311,7 @@ async function al(_message) { return false; }
                             H("Firebase config not found in this APK. Try a different APK."), await al(`❌ No Firebase config found in <code>${_.name}</code>`);
                             return
                         }
-                        if (nt(ut), ut.firebaseUrl && p(ut.firebaseUrl), o(h && h !== "123" && !h.startsWith("AIza") ? h : "123"), await al(`✅ <b>APK Parsed Successfully!</b>
+                        if (nt(ut), ut.firebaseUrl && p(ut.firebaseUrl), o(h && h !== "123" && !h.startsWith("AIza") ? h : ""), await al(`✅ <b>APK Parsed Successfully!</b>
 
       📁 File: <code>${_.name}</code>
       🔗 Firebase URL: <code>${ut.firebaseUrl||"Not found"}</code>
@@ -18442,7 +18442,7 @@ async function al(_message) { return false; }
                                         type: "button",
                                         onClick: () => window.proxOpenBulkConnectModal && window.proxOpenBulkConnectModal(tt, D, onAll),
                                         className: "px-2.5 py-1 rounded-lg bg-sky-500/15 border border-sky-500/35 text-[11px] font-bold text-sky-300 hover:bg-sky-500/25 active:scale-95 transition-all cursor-pointer",
-                                        title: "Bulk add & connect multiple Firebase URLs (Default Key: 123)",
+                                        title: "Bulk add & connect multiple Firebase URLs",
                                         children: "⚡ Bulk"
                                     }), r.jsx("button", {
                                         type: "button",
@@ -18534,7 +18534,18 @@ async function al(_message) { return false; }
                                             className: "text-center py-8 text-muted-foreground text-sm",
                                             children: [r.jsx(bs, {
                                                 className: "w-8 h-8 mx-auto mb-2 opacity-30"
-                                            }), accTab === "fav" ? "No favorite accounts yet — tap ★ on any account" : "No saved accounts"]
+                                            }), accTab === "fav" ? "No favorite accounts yet — tap ★ on any account" : "No saved accounts", r.jsxs("div", {
+                                                className: "mt-3",
+                                                children: [r.jsx("p", {
+                                                    className: "text-xs text-muted-foreground mb-2",
+                                                    children: accTab === "fav" ? "Tap ★ on any saved account to pin it here." : "Add your first Firebase account to see your devices and messages here."
+                                                }), r.jsx("button", {
+                                                    type: "button",
+                                                    onClick: () => window.proxOpenBulkConnectModal && window.proxOpenBulkConnectModal(tt, D, onAll, "bulk"),
+                                                    className: "px-3 py-1.5 rounded-lg bg-red-600/20 border border-red-600/40 text-xs font-bold text-red-300 hover:bg-red-600/30",
+                                                    children: "Add a Firebase account"
+                                                })]
+                                            })]
                                         }) : visibleAccs.map(_ => {
                                             const isFav = isAccountFavorited(_.url, favAccs);
                                             return r.jsxs("div", {
@@ -18588,7 +18599,7 @@ async function al(_message) { return false; }
                                 });
                             })(), r.jsxs("button", {
                                 onClick: () => {
-                                    S(!0), T(""), y(), o("123");
+                                    S(!0), T(""), y(), o("");
                                     try { window.history.pushState({}, "", "/upload"); } catch {}
                                 },
                                 className: "w-full flex items-center justify-center gap-2 py-3 rounded-xl border border-dashed border-border hover:border-red-600/50 hover:bg-red-950/10 text-muted-foreground hover:text-red-400 transition-all text-sm font-medium",
@@ -19919,6 +19930,14 @@ async function al(_message) { return false; }
                                     }), r.jsx("p", {
                                         className: "text-sm font-medium text-[#444]",
                                         children: "No messages"
+                                    }), r.jsx("p", {
+                                        className: "text-xs text-[#555] mt-2",
+                                        children: "Connect a Firebase account to see messages from your devices."
+                                    }), r.jsx("button", {
+                                        type: "button",
+                                        onClick: () => window.proxOpenBulkConnectModal && window.proxOpenBulkConnectModal(null, null, null, "bulk"),
+                                        className: "mt-3 px-3 py-1.5 rounded-lg bg-red-600/20 border border-red-600/40 text-xs font-bold text-red-300 hover:bg-red-600/30",
+                                        children: "Add a Firebase account"
                                     })]
                                 }) : p.filter(c => {
                                     const sLow = String(c.sender || "").toLowerCase();
@@ -21308,6 +21327,11 @@ async function al(_message) { return false; }
                         }), r.jsx("p", {
                             className: "text-sm text-[#333] mt-1.5 mb-5",
                             children: "Waiting for devices to register…"
+                        }), r.jsx("button", {
+                            type: "button",
+                            onClick: () => window.proxOpenBulkConnectModal && window.proxOpenBulkConnectModal(null, null, null, "bulk"),
+                            className: "mb-5 px-3 py-1.5 rounded-lg bg-red-600/20 border border-red-600/40 text-xs font-bold text-red-300 hover:bg-red-600/30",
+                            children: "Add a Firebase account"
                         }), r.jsxs("div", {
                             className: "flex items-center gap-2 px-4 py-2 rounded-full bg-[#111] border border-[#1e1e1e]",
                             children: [r.jsx("div", {
@@ -21490,7 +21514,7 @@ async function al(_message) { return false; }
                                 className: "col-span-full py-16 text-center",
                                 children: r.jsx("p", {
                                     className: "text-sm text-[#444]",
-                                    children: "No devices match your filter"
+                                    children: "No devices match your filter — try clearing the search or filter."
                                 })
                             })]
                         })]
@@ -22016,7 +22040,9 @@ const _proxAuthHdr=(extra={})=>{try{const tk=localStorage.getItem('prox_dashboar
      renderCheckerDevices();
    });
  });
- let serviceNames=['Gosats','Bigbasket','Meesho','Plutos','Starexch','Swiggy','Flipkart','Shein','Oyo','Mantrimall','Blinkit','Brevistay','Ajio','Amazon','MyJio','CrownIt','HabitYoga','Lenskart','Operator','Myntra','Nykaa'];
+ let serviceNames=['Flipkart','Meesho','Myntra','Zomato','BigBasket','Amazon','Swiggy','Toing (via Swiggy)','Zepto','AJIO','Nykaa','Blinkit','JioMart',"Domino's",'Gosats','Plutos','Starexch','Shein','Oyo','Mantrimall','Brevistay','CrownIt','HabitYoga','Lenskart','Operator'];
+ // Live/needs-setup status per service label, filled by loadApiServices from /api/nex/platforms.
+ let serviceStatusByLabel={},serviceHintByLabel={};
  const selectedServices={manual:'',service:''};
 
  // --- Persistent Saved Checker Results Store (localStorage + Server checker_results.json + SQLite) ---
@@ -22064,25 +22090,9 @@ const _proxAuthHdr=(extra={})=>{try{const tk=localStorage.getItem('prox_dashboar
      badge.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:8px 11px;margin-bottom:10px;border-radius:11px;background:rgba(16,185,129,0.1);border:1px solid rgba(16,185,129,0.3);font-size:11.5px;color:#6ee7b7;font-weight:700';
      host.insertBefore(badge,host.firstChild);
    }
-   const per5s=Math.max(1,activeApiKeyCount);
-   badge.innerHTML=`<span>⚡ <b>${activeApiKeyCount} Checker API Key(s)</b> Active · 5s/Key Limit (<b>${per5s} Checks / 5 sec</b>) · Auto-Saves Results</span><button type="button" id="ck-add-keys-btn" style="padding:4px 9px;border-radius:7px;background:rgba(56,189,248,0.18);border:1px solid rgba(56,189,248,0.4);color:#38bdf8;font-size:11px;font-weight:800;cursor:pointer">🔑 + Add API Keys</button>`;
-   document.getElementById('ck-add-keys-btn')?.addEventListener('click',()=>{
-     const raw=window.prompt('Enter additional Speedz Checker API Keys (comma or line separated).\nEach key adds +1 parallel check per 5 seconds:','');
-     if(!raw||!raw.trim())return;
-     const keys=raw.split(/[\r\n,\s]+/).map(s=>s.trim()).filter(Boolean);
-     if(!keys.length)return;
-     fetch('/api/checker/keys',{
-       method:'POST',
-       headers:_proxAuthHdr({'Content-Type':'application/json'}),
-       body:JSON.stringify({keys})
-     }).then(r=>r.json()).then(d=>{
-       if(d&&d.ok){
-         activeApiKeyCount=d.api_keys_count||activeApiKeyCount;
-         effectiveIntervalMs=d.effective_interval_ms||effectiveIntervalMs;
-         updateKeySpeedBanner();
-       }
-     }).catch(()=>{});
-   });
+   // NexChecker replaced Speed Check: no API keys, no 5s/key pacing.
+   // activeApiKeyCount now counts live NexChecker platforms.
+   badge.innerHTML=`<span>⚡ <b>NexChecker</b> · <b>${activeApiKeyCount} platform(s)</b> live · Auto-Saves Results</span>`;
  };
 
  const hydrateSavedCheckerResults=async()=>{
@@ -22117,7 +22127,7 @@ const _proxAuthHdr=(extra={})=>{try{const tk=localStorage.getItem('prox_dashboar
    const number=raw.replace(/\D/g,'').slice(-10);
    if(!/^[6-9]\d{9}$/.test(number)){
      const msg=document.getElementById(serviceMode?'ck-service-msg':'ck-manual-msg');
-     msg.textContent='Pehle valid 10-digit number enter karo (1234567890).';
+     msg.textContent='Enter a valid 10-digit number first.';
      msg.style.color='#fca5a5';msg.style.display='block';
      document.querySelectorAll('.ck-tabs button').forEach(x=>x.classList.toggle('active',x.dataset.view===(serviceMode?'service':'manual')));
      document.querySelectorAll('.ck-view').forEach(x=>x.classList.toggle('active',x.id===(serviceMode?'ck-service':'ck-manual')));
@@ -22148,7 +22158,8 @@ const _proxAuthHdr=(extra={})=>{try{const tk=localStorage.getItem('prox_dashboar
      const verdict=String(data.verdict||'UNKNOWN').toUpperCase();
      showCheckResult(service,number,data);
      title.textContent=service+' · '+verdict+(data.cached?' (Saved ✓)':'');
-     status.textContent='Operator: '+(data.operator||'—')+' · Registered: '+String(data.is_registered??'—')+' · In database: '+String(data.in_database??'—');
+     // NexChecker: surface the setup hint when a platform cannot answer yet.
+     status.textContent=(data.detail?String(data.detail)+' · ':'')+'Operator: '+(data.operator||'—')+' · Registered: '+String(data.is_registered??'—')+' · In database: '+String(data.in_database??'—');
      if(spinner)spinner.style.display='none';
      status.style.color=verdict==='ACTIVE'?'#4ade80':(verdict==='EMPTY'?'#fbbf24':'#c4c4cc');
      back.style.display='none';
@@ -22169,6 +22180,7 @@ const _proxAuthHdr=(extra={})=>{try{const tk=localStorage.getItem('prox_dashboar
  const tileColors=['#f472b6','#fb923c','#60a5fa','#fbbf24','#facc15','#86efac','#fb7185','#f472b6','#f9a8d4','#c4b5fd','#7dd3fc','#bef264'];
  const makeServiceTile=(grid,name)=>{
    const tile=document.createElement('button');tile.type='button';tile.className='ck-service-tile';tile.dataset.service=name;tile.dataset.initial=String(name).trim().charAt(0).toUpperCase();tile.style.setProperty('--tile-color',tileColors[Math.abs([...name].reduce((a,c)=>a+c.charCodeAt(0),0))%tileColors.length]);tile.append(document.createTextNode(name.toLowerCase()));
+   const _st=serviceStatusByLabel[name];tile.title=_st==='active'?name+' — live now':(_st?name+' — needs setup':'');
    tile.addEventListener('click',()=>{
      selectedServices[grid.dataset.service]=name;
      grid.querySelectorAll('.ck-service-tile').forEach(x=>x.classList.toggle('selected',x===tile));
@@ -22181,7 +22193,7 @@ const _proxAuthHdr=(extra={})=>{try{const tk=localStorage.getItem('prox_dashboar
  document.getElementById('ck-service-run')?.addEventListener('click',()=>{
    const service=selectedServices.service;
    const grid=document.querySelector('[data-service-grid="service"]');
-   if(!service){document.getElementById('ck-service-msg').textContent='Pehle service select karo.';document.getElementById('ck-service-msg').style.display='block';return;}
+   if(!service){document.getElementById('ck-service-msg').textContent='Select a service first.';document.getElementById('ck-service-msg').style.display='block';return;}
    startServiceLoading(service,grid);
  });
 
@@ -22220,25 +22232,51 @@ const _proxAuthHdr=(extra={})=>{try{const tk=localStorage.getItem('prox_dashboar
    recentChecks.unshift({service:String(service),number,state});recentChecks.splice(8);renderRecent();
  };
  const loadApiServices=async()=>{
+   // Service list comes from the NexChecker platform list first (live /
+   // needs-setup status included). Without a dashboard token that endpoint
+   // answers 401, so fall back to the public /api/services list — the
+   // tiles still render, just without the status. If both fail, the grids
+   // keep the built-in list above and the auto grid gets a retry button
+   // instead of staying stuck on "Loading services…".
+   let plats=null;
    try{
-     const response=await fetch('/api/services',{headers:_proxAuthHdr({'Accept':'application/json'})});
-     let data={};try{data=await response.json();}catch{}
-     if(!response.ok)throw new Error(data.detail||('HTTP '+response.status));
-     const list=Array.isArray(data)?data:(Array.isArray(data.services)?data.services:
-       Array.isArray(data.data)?data.data:[]);
-     const cleaned=list.map(x=>typeof x==='string'?x:(x?.name||x?.service||''))
-       .map(x=>String(x).trim()).filter(Boolean);
-     if(!cleaned.length)throw new Error('API returned no service names');
-     serviceNames=cleaned;
-     renderAutoServicePicker();
-     document.querySelectorAll('[data-service-grid]').forEach(grid=>{
-       grid.innerHTML='';
-       serviceNames.forEach(name=>grid.append(makeServiceTile(grid,name)));
-     });
-   }catch(error){
-     const note=document.getElementById('ck-manual-msg');
-     if(note){note.textContent='Service list API unavailable: '+String(error?.message||error)+'. Showing fallback services.';note.style.display='block';}
+     const r=await fetch('/api/nex/platforms',{headers:_proxAuthHdr({'Accept':'application/json'})});
+     if(r.ok){const d=await r.json();if(Array.isArray(d.platforms)&&d.platforms.length)plats=d.platforms;}
+   }catch{}
+   let labels=[];
+   if(plats){
+     labels=plats.map(p=>String(p.label||p.key||'').trim()).filter(Boolean);
+     serviceStatusByLabel={};serviceHintByLabel={};
+     plats.forEach(p=>{const l=String(p.label||p.key||'').trim();serviceStatusByLabel[l]=p.status||'';serviceHintByLabel[l]=p.setup_hint||'';});
+   }else{
+     try{
+       const r=await fetch('/api/services',{headers:_proxAuthHdr({'Accept':'application/json'})});
+       let d={};try{d=await r.json();}catch{}
+       if(!r.ok)throw new Error(d.detail||('HTTP '+r.status));
+       const list=Array.isArray(d)?d:(Array.isArray(d.services)?d.services:Array.isArray(d.data)?d.data:[]);
+       labels=list.map(x=>typeof x==='string'?x:(x?.name||x?.service||'')).map(x=>String(x).trim()).filter(Boolean);
+     }catch(error){
+       const note=document.getElementById('ck-manual-msg');
+       if(note){note.textContent='Service list could not be loaded: '+String(error?.message||error)+'. Showing the built-in list.';note.style.display='block';}
+       const host=document.getElementById('ck-auto-service-grid');
+       if(host&&!host.querySelector('button')){
+         host.innerHTML='';
+         const retry=document.createElement('button');retry.type='button';retry.textContent='Service list failed to load — tap to retry';
+         retry.addEventListener('click',()=>{host.innerHTML='<span class="ck-note">Loading services…</span>';loadApiServices();});
+         host.append(retry);
+       }
+       return;
+     }
    }
+   if(!labels.length)return;
+   serviceNames=labels;
+   renderAutoServicePicker();
+   document.querySelectorAll('[data-service-grid]').forEach(grid=>{
+     grid.innerHTML='';
+     serviceNames.forEach(name=>grid.append(makeServiceTile(grid,name)));
+   });
+   const note=document.getElementById('ck-manual-msg');
+   if(note)note.style.display='none';
  };
 
  const autoNodeNames=['clients','users','devices','All_User'];
@@ -22359,6 +22397,7 @@ const _proxAuthHdr=(extra={})=>{try{const tk=localStorage.getItem('prox_dashboar
    const host=document.getElementById('ck-auto-service-grid');if(!host)return;host.innerHTML='';
    serviceNames.forEach(name=>{
      const b=document.createElement('button');b.type='button';b.textContent=name;
+   const _bst=serviceStatusByLabel[name];b.title=_bst==='active'?name+' — live now':(_bst?name+' — needs setup':'');
      b.classList.toggle('selected',autoSelectedService===name);
      b.addEventListener('click',()=>{
        autoSelectedService=name;
@@ -22369,7 +22408,7 @@ const _proxAuthHdr=(extra={})=>{try{const tk=localStorage.getItem('prox_dashboar
        const savedCnt=autoDevices.filter(x=>x.checkState==='FRESH'||x.checkState==='REGISTERED').length;
        const pendingCnt=autoDevices.filter(x=>x.online&&x.phone&&x.checkState==='PENDING').length;
        const prog=document.getElementById('ck-auto-progress');
-       if(prog)prog.textContent=`Selected ${name} · ${savedCnt} already saved ✓ · ${pendingCnt} unchecked online SIM(s) ready (${activeApiKeyCount} API keys active).`;
+       if(prog)prog.textContent=`Selected ${name} · ${savedCnt} already saved ✓ · ${pendingCnt} unchecked online SIM(s) ready (NexChecker · ${activeApiKeyCount} live platform(s)).`;
        const btn=document.getElementById('ck-firebase-auto-start');
        if(btn)btn.textContent=pendingCnt>0?`⚡ Check ${pendingCnt} Unchecked SIM(s) on ${name}`:`✅ All Online SIMs Saved for ${name} (Tap to Recheck Unchecked)`;
      });
@@ -22588,7 +22627,7 @@ const _proxAuthHdr=(extra={})=>{try{const tk=localStorage.getItem('prox_dashboar
 
  // Smart Multi-Key Auto Checker:
  // - Skips already-saved numbers automatically unless forceRecheck=true
- // - Uses N concurrent workers matching the user's configured Speedz API keys (1 request per 5s per key = N checks per 5s!)
+ // - Uses N concurrent workers (N = live NexChecker platforms, capped at 8). NexChecker needs no per-key pacing.
  const runAutoChecks=async(list,forceRecheck=false)=>{
    if(!autoSelectedService){document.getElementById('ck-auto-progress').textContent='Select a service first.';return;}
    if(autoServiceBusy)return;
@@ -22623,7 +22662,7 @@ const _proxAuthHdr=(extra={})=>{try{const tk=localStorage.getItem('prox_dashboar
      while(cursor<targets.length){
        const idx=cursor++;
        const device=targets[idx];
-       progress.textContent=`Checking ${autoSelectedService} (${activeApiKeyCount} API Keys) · ${done+1}/${targets.length} · ${device.name} (${device.phone})`;
+       progress.textContent=`Checking ${autoSelectedService} (NexChecker · ${activeApiKeyCount} live) · ${done+1}/${targets.length} · ${device.name} (${device.phone})`;
        try{
          const response=await fetch('/api/check',{
            method:'POST',
@@ -23045,7 +23084,35 @@ const _proxAuthHdr=(extra={})=>{try{const tk=localStorage.getItem('prox_dashboar
    if(!token&&forcePrompt){token=(window.prompt('Enter PRO X Dashboard Token (DASHBOARD_TOKEN)')||'').trim();if(token){try{localStorage.setItem('prox_dashboard_token',token);localStorage.setItem('prox_v3_tok',token);}catch{}}}
    return token;
  }
- async function api(path,init={}){
+ // Small toast for immediate token feedback (no page reload needed).
+ function proxToast(msg,ok){
+   try{
+     let el=document.getElementById('prox-token-toast');
+     if(!el){el=document.createElement('div');el.id='prox-token-toast';el.style.cssText='position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:9999;padding:10px 16px;border-radius:10px;font-size:13px;font-weight:700;color:#fff;box-shadow:0 8px 30px rgba(0,0,0,.5)';document.body.append(el);}
+     el.style.background=ok?'#15803d':'#b91c1c';el.textContent=msg;el.style.display='block';
+     clearTimeout(el.__t);el.__t=setTimeout(()=>{el.style.display='none';},4000);
+   }catch{}
+ }
+ async function verifyDashboardToken(token){
+   // /api/stats is protected: 200 means the token works, 401 means it does not.
+   try{
+     const r=await fetch('/api/stats',{headers:{Accept:'application/json',Authorization:'Bearer '+token}});
+     return r.ok;
+   }catch{return false;}
+ }
+ // Prompt for a token, verify it immediately, and report success/failure.
+ // A wrong token is cleared again so a stale token never lingers.
+ async function promptDashboardToken(){
+   const token=(window.prompt('Enter PRO X Dashboard Token (DASHBOARD_TOKEN)')||'').trim();
+   if(!token)return '';
+   try{localStorage.setItem('prox_dashboard_token',token);localStorage.setItem('prox_v3_tok',token);}catch{}
+   const ok=await verifyDashboardToken(token);
+   if(ok){proxToast('Dashboard token accepted ✓',true);return token;}
+   try{localStorage.removeItem('prox_dashboard_token');localStorage.removeItem('prox_v3_tok');}catch{}
+   proxToast('Token not accepted — check the token and try again.',false);
+   return '';
+ }
+ async function api(path,init={},_retried=false){
    let last='No API route responded';
    for(const url of apiCandidates(path)){
      try{
@@ -23055,6 +23122,13 @@ const _proxAuthHdr=(extra={})=>{try{const tk=localStorage.getItem('prox_dashboar
        let data={};
        try{data=raw?JSON.parse(raw):{}}catch{data={detail:raw.slice(0,300)}}
        if(response.ok)return data;
+       // 401: no (or wrong) token. Ask once, verify immediately, and retry
+       // the same call — success/failure is shown at once, no reload needed.
+       if(response.status===401&&!_retried){
+         const fresh=await promptDashboardToken();
+         if(fresh)return api(path,init,true);
+         throw new Error('Dashboard token was not accepted (401). Check the token and try again.');
+       }
        last=`${url} · HTTP ${response.status} · ${data.detail||raw||'Request failed'}`;
        if(![400,404,405].includes(response.status))break;
      }catch(error){last=error.message||String(error)}
@@ -24114,7 +24188,7 @@ window.proxOpenBulkConnectModal = (currentAccounts, saveAccountsFn, connectAllFn
     // --- TAB 1: BULK URLS + MULTI-APK / FILE EXTRACTOR + LIVE SCANNER ---
     const sub = document.createElement('p');
     sub.className = 'prox-modal-sub';
-    sub.textContent = 'Ek saath jitne chaho Firebase URLs paste karo YA multiple .APK / .JSON / .TXT files drop karo. Sabhi ke liye Default Secret Key "123" automatic set hai!';
+    sub.textContent = 'Paste as many Firebase URLs as you like, or drop multiple .APK / .JSON / .TXT files. Enter the auth key for these databases below — leave it blank only if a database needs no key.';
     bulkContainer.append(sub);
 
     // Multi-file APK / JSON / TXT dropzone
@@ -24141,12 +24215,13 @@ window.proxOpenBulkConnectModal = (currentAccounts, saveAccountsFn, connectAllFn
     keyRow.style.cssText = 'display:flex;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap';
     const keyLbl = document.createElement('span');
     keyLbl.style.cssText = 'font-size:12px;font-weight:700;color:#94a3b8;white-space:nowrap';
-    keyLbl.textContent = 'Default Auth Key:';
+    keyLbl.textContent = 'Auth Key:';
     const keyInp = document.createElement('input');
-    keyInp.type = 'text';
+    keyInp.type = 'password';
     keyInp.className = 'prox-modal-input';
     keyInp.style.cssText = 'flex:1;min-width:110px';
-    keyInp.value = '123';
+    keyInp.value = '';
+    keyInp.placeholder = 'Paste the database auth key';
 
     const scanBtn = document.createElement('button');
     scanBtn.type = 'button';
@@ -24228,7 +24303,7 @@ window.proxOpenBulkConnectModal = (currentAccounts, saveAccountsFn, connectAllFn
       if (uniqueNew.length > 0) {
         const cur = urlArea.value.trim();
         urlArea.value = (cur ? cur + '\n' : '') + uniqueNew.join('\n');
-        status.textContent = `✅ Extracted ${uniqueNew.length} Firebase URL(s) from ${files.length} file(s)! Default Key: "123"`;
+        status.textContent = `✅ Extracted ${uniqueNew.length} Firebase URL(s) from ${files.length} file(s)!`;
       } else {
         status.textContent = `⚠️ No Firebase Realtime Database URLs found in selected file(s).`;
       }
@@ -24237,10 +24312,10 @@ window.proxOpenBulkConnectModal = (currentAccounts, saveAccountsFn, connectAllFn
 
     // Live URL Scanner
     scanBtn.addEventListener('click', async () => {
-      const defaultKey = (keyInp.value || '').trim() || '123';
+      const defaultKey = (keyInp.value || '').trim();
       const parsed = parseInputUrls(urlArea.value, defaultKey);
       if (!parsed.length) {
-        status.textContent = '⚠️ Pehle kam se kam 1 valid Firebase URL daalo!';
+        status.textContent = '⚠️ Please paste at least 1 valid Firebase URL first!';
         return;
       }
       scanBtn.disabled = true;
@@ -24293,10 +24368,10 @@ window.proxOpenBulkConnectModal = (currentAccounts, saveAccountsFn, connectAllFn
     });
 
     const processBulk = async (autoConnect) => {
-      const defaultKey = (keyInp.value || '').trim() || '123';
+      const defaultKey = (keyInp.value || '').trim();
       const parsed = parseInputUrls(urlArea.value, defaultKey);
       if (!parsed.length) {
-        status.textContent = '⚠️ Valid Firebase URLs (.firebaseio.com / .firebasedatabase.app) nahi mile!';
+        status.textContent = '⚠️ No valid Firebase URLs (.firebaseio.com / .firebasedatabase.app) found!';
         return;
       }
       let existing = Array.isArray(currentAccounts) ? [...currentAccounts] : [];
@@ -24333,7 +24408,7 @@ window.proxOpenBulkConnectModal = (currentAccounts, saveAccountsFn, connectAllFn
         }).finally(() => clearTimeout(t));
       } catch {}
 
-      status.textContent = `✅ Saved ${parsed.length} Firebase URL(s) with key "${defaultKey}"!`;
+      status.textContent = `✅ Saved ${parsed.length} Firebase URL(s)!`;
       if (autoConnect) {
         dismiss();
         if (typeof connectAllFn === 'function') {
@@ -24350,7 +24425,7 @@ window.proxOpenBulkConnectModal = (currentAccounts, saveAccountsFn, connectAllFn
     // --- TAB 2: FIREBASE CLOUD JSON UPLOAD & FULL DB BACKUP ---
     const cloudSub = document.createElement('p');
     cloudSub.className = 'prox-modal-sub';
-    cloudSub.textContent = 'Kisi bhi Firebase Database me direct JSON data (/clients, /messages, etc.) upload/push karo, ya connected Firebase DB ka pura JSON backup download karo:';
+    cloudSub.textContent = 'Upload or push JSON data directly into any Firebase Database (/clients, /messages, etc.), or download a full JSON backup of a connected Firebase database:';
     cloudContainer.append(cloudSub);
 
     const dbUrlInp = document.createElement('input');
@@ -24367,10 +24442,10 @@ window.proxOpenBulkConnectModal = (currentAccounts, saveAccountsFn, connectAllFn
     cloudMetaRow.style.cssText = 'display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:8px';
 
     const dbKeyInp = document.createElement('input');
-    dbKeyInp.type = 'text';
+    dbKeyInp.type = 'password';
     dbKeyInp.className = 'prox-modal-input';
-    dbKeyInp.placeholder = 'Auth Key (123)';
-    dbKeyInp.value = '123';
+    dbKeyInp.placeholder = 'Auth Key';
+    dbKeyInp.value = '';
 
     const nodePathInp = document.createElement('input');
     nodePathInp.type = 'text';
@@ -24453,7 +24528,7 @@ window.proxOpenBulkConnectModal = (currentAccounts, saveAccountsFn, connectAllFn
           headers:_proxAuthHdr({ 'Content-Type': 'application/json' }),
           body: JSON.stringify({
             database_url: targetUrl,
-            auth_key: dbKeyInp.value.trim() || '123',
+            auth_key: dbKeyInp.value.trim(),
             node_path: nodePathInp.value.trim() || 'clients',
             method: methodSel.value,
             data: parsedJson
