@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+{% block title %}Dashboard — PRO X PANEL{% endblock %}
+{% block content %}
+<div class="grid">
+  <div class="stat"><div class="num">{{ stats.total_devices }}</div><div class="lbl">TOTAL DEVICES</div></div>
+  <div class="stat"><div class="num">{{ stats.online_devices }}</div><div class="lbl">ONLINE</div></div>
+  <div class="stat"><div class="num">{{ stats.total_devices - stats.online_devices }}</div><div class="lbl">OFFLINE</div></div>
+  <div class="stat"><div class="num">{{ stats.accounts }}</div><div class="lbl">FIREBASE ACCOUNTS</div></div>
+  <div class="stat"><div class="num">{{ stats.total_checks }}</div><div class="lbl">CHECKS SAVED</div></div>
+  <div class="stat"><div class="num">{{ stats.seen_sms }}</div><div class="lbl">SMS SEEN</div></div>
+</div>
+
+<div class="card">
+  <div class="row space">
+    <h2>NexChecker — check a number</h2>
+    <span class="badge {% if nex.active > 0 %}green{% else %}amber{% endif %}">{{ nex.active }} / {{ nex.total }} platforms active</span>
+  </div>
+  <p>Checks whether a mobile number is already registered on a platform. No OTP is sent by any check.</p>
+  <form method="post" action="/checker">
+    <div class="row">
+      <div class="field">
+        <label for="platform">Platform</label>
+        <select id="platform" name="platform">
+          {% for p in platforms %}
+          <option value="{{ p.key }}"{% if p.status != 'active' %} disabled{% endif %}>{{ p.label }}{% if p.status != 'active' %} — needs setup{% endif %}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label for="phone">Mobile number (10 digits)</label>
+        <input type="tel" id="phone" name="phone" placeholder="9876543210" pattern="[0-9 +\-]{10,13}" maxlength="13" required>
+      </div>
+      <div style="align-self: flex-end;">
+        <button class="btn" type="submit">Check</button>
+      </div>
+    </div>
+  </form>
+  <p class="muted" style="margin-top: 10px;">Platforms marked “needs setup” need a browser engine or an API key on the server (see the Checker page for details). <a href="/checker">Open the full checker →</a></p>
+  {% if check_result %}
+  <h3>Last check result</h3>
+  <table>
+    <tr><th>Platform</th><th>Number</th><th>Verdict</th><th>Detail</th></tr>
+    <tr>
+      <td>{{ check_result.platform_label }}</td>
+      <td class="mono">{{ check_result.phone }}</td>
+      <td>
+        {% if check_result.verdict == 'ACTIVE' %}<span class="badge red">REGISTERED</span>
+        {% elif check_result.verdict == 'EMPTY' %}<span class="badge green">NOT REGISTERED</span>
+        {% else %}<span class="badge amber">UNKNOWN</span>{% endif %}
+      </td>
+      <td>{{ check_result.detail }}</td>
+    </tr>
+  </table>
+  {% endif %}
+</div>
+
+<div class="two">
+  <div class="card">
+    <div class="row space">
+      <h2>Firebase Accounts</h2>
+      <a class="btn ghost small" href="/accounts">Manage →</a>
+    </div>
+    {% if accounts %}
+    <table>
+      <tr><th>Host</th><th>Added</th></tr>
+      {% for a in accounts %}
+      <tr><td class="mono">{{ a.host }}</td><td>{{ a.updated_at }}</td></tr>
+      {% endfor %}
+    </table>
+    {% else %}
+    <p>No Firebase accounts registered yet. Add one to see your devices and SMS here.</p>
+    {% endif %}
+    <form method="post" action="/accounts/add">
+      <label for="database_url">Firebase database URL</label>
+      <input type="url" id="database_url" name="database_url" placeholder="https://your-project-default-rtdb.firebaseio.com" required>
+      <label for="auth_key">Firebase auth key</label>
+      <input type="password" id="auth_key" name="auth_key" placeholder="Auth key (stored encrypted, never shown)" required>
+      <div class="row" style="margin-top: 14px;">
+        <button class="btn" type="submit">Save &amp; Connect</button>
+      </div>
+    </form>
+  </div>
+
+  <div class="card">
+    <h2>Telegram</h2>
+    {% if telegram.configured %}
+    <p><span class="badge green">Configured</span> — {{ telegram.chat_count }} chat(s) allowed. SMS from your fleet is forwarded to Telegram by the server worker.</p>
+    {% else %}
+    <p><span class="badge amber">Not configured</span> — {{ telegram.message }}</p>
+    {% endif %}
+    <h3>Checker status</h3>
+    <p>API keys configured: <strong>{{ nex.active }}</strong> of {{ nex.total }} platforms active.</p>
+    <p class="muted">Browser-based platforms (Swiggy, Zomato, Amazon, Zepto…) need a Chromium engine, which does not run on the free Render plan. They are honestly shown as “needs setup”.</p>
+    <h3>Recent checks</h3>
+    {% if recent_checks %}
+    <table>
+      <tr><th>Service</th><th>Number</th><th>Verdict</th><th>When</th></tr>
+      {% for c in recent_checks %}
+      <tr>
+        <td>{{ c.service }}</td>
+        <td class="mono">{{ c.number }}</td>
+        <td>{% if c.verdict == 'ACTIVE' %}<span class="badge red">USED</span>{% elif c.verdict == 'EMPTY' %}<span class="badge green">FRESH</span>{% else %}<span class="badge grey">{{ c.verdict }}</span>{% endif %}</td>
+        <td>{{ c.checked_at }}</td>
+      </tr>
+      {% endfor %}
+    </table>
+    {% else %}
+    <p>No checks saved yet.</p>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

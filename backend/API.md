@@ -1,15 +1,17 @@
 # PRO X API — every route the frontend uses
 
 This is the "API management" document for the PRO X panel: the complete list
-of backend routes the dashboard (`frontend/dashboard.html`, built from
-`frontend/src/dashboard.modular.html` + `frontend/assets/js/00–05`) calls,
-in plain language. The only backend is `backend/app.py` (FastAPI). The only
-frontend file that talks to it is `frontend/assets/js/00-api-client.js`
-(`window.__proxApi`) — UI files 01–05 never call `fetch('/api/...')` directly.
+of backend routes the dashboard calls, in plain language. The only backend is
+`backend/app.py` (FastAPI). The frontend is pure HTML rendered server-side
+by Python (Jinja2 templates in `backend/templates/`) — there is no
+JavaScript anywhere. Pages talk to the API through plain HTML forms
+(POST-redirect-GET); the JSON routes below are also used by scripts, the
+Telegram bot and API clients.
 
 ## How auth works
 
-- The dashboard token lives in the browser's localStorage under two keys,
+- The dashboard token lives in a browser cookie named `prox_token` (HttpOnly,
+  set by the login form). It is never written into any HTML file.
   always written together: `prox_dashboard_token` and `prox_v3_tok`.
 - Calls attach it as `Authorization: Bearer <token>` (a few calls also accept
   the `X-API-Key` header; the UI never uses that).

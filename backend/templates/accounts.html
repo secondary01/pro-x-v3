@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}Firebase Accounts — PRO X PANEL{% endblock %}
+{% block content %}
+<div class="card">
+  <h2>Firebase Accounts</h2>
+  <p>Accounts are stored on the server, encrypted. The server worker polls them and forwards new SMS to Telegram. Your auth keys are never shown on any page.</p>
+  <form method="post" action="/accounts/add">
+    <label for="database_url">Firebase database URL</label>
+    <input type="url" id="database_url" name="database_url" placeholder="https://your-project-default-rtdb.firebaseio.com" required>
+    <label for="auth_key">Firebase auth key</label>
+    <input type="password" id="auth_key" name="auth_key" placeholder="Auth key (stored encrypted, never shown)" required>
+    <div class="row" style="margin-top: 14px;">
+      <button class="btn" type="submit">Save &amp; Connect</button>
+    </div>
+  </form>
+</div>
+
+<div class="card">
+  <div class="row space">
+    <h2>Registered accounts ({{ accounts | length }})</h2>
+    <form method="post" action="/poll-now">
+      <button class="btn ghost small" type="submit">Poll now</button>
+    </form>
+  </div>
+  {% if accounts %}
+  <table>
+    <tr><th>Host</th><th>Database URL</th><th>Added / updated</th><th></th></tr>
+    {% for a in accounts %}
+    <tr>
+      <td class="mono">{{ a.host }}</td>
+      <td class="mono">{{ a.database_url }}</td>
+      <td>{{ a.updated_at }}</td>
+      <td>
+        <form method="post" action="/accounts/delete">
+          <input type="hidden" name="host" value="{{ a.host }}">
+          <button class="btn danger small" type="submit">Delete</button>
+        </form>
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+  <p class="muted" style="margin-top: 10px;">Deleting an account stops the server from polling it. Devices and SMS already seen stay in the local database.</p>
+  {% else %}
+  <p>No Firebase accounts registered yet. Add your first account with the form above.</p>
+  {% endif %}
+  <h3>Worker status</h3>
+  <p>
+    {% if worker.running %}<span class="badge green">Worker running</span>{% else %}<span class="badge amber">Worker not running</span>{% endif %}
+    &nbsp;{{ worker.seen_messages }} messages seen so far.
+  </p>
+</div>
+{% endblock %}

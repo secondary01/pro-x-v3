@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}SMS — PRO X PANEL{% endblock %}
+{% block content %}
+<div class="card">
+  <div class="row space">
+    <h2>SMS Feed</h2>
+    <span class="badge grey">{{ total }} shown</span>
+  </div>
+  <p>Latest SMS from your fleet devices, newest first. This page does not auto-update — use Refresh to load new messages. OTP messages are your own fleet's messages, shown only to you after login.</p>
+  <form method="get" action="/sms">
+    <div class="row">
+      <div class="field">
+        <label for="q">Search (sender, message, device, number)</label>
+        <input type="text" id="q" name="q" value="{{ q or '' }}" placeholder="Search SMS…">
+      </div>
+      <div class="field" style="flex: 0 0 160px; align-self: flex-end;">
+        <label for="otp_only" style="margin-top: 0;"><input type="checkbox" id="otp_only" name="otp_only" value="1" {% if otp_only %}checked{% endif %}> OTP only</label>
+      </div>
+      <div style="align-self: flex-end;">
+        <button class="btn" type="submit">Search</button>
+      </div>
+      <div style="align-self: flex-end;">
+        <a class="btn ghost" href="/sms?refresh=1{% if q %}&amp;q={{ q }}{% endif %}{% if otp_only %}&amp;otp_only=1{% endif %}">Refresh</a>
+      </div>
+    </div>
+  </form>
+  {% if messages %}
+  <table style="margin-top: 14px;">
+    <tr><th>Sender</th><th>Message</th><th>Device</th><th>Time</th></tr>
+    {% for m in messages %}
+    <tr>
+      <td><strong>{{ m.sender }}</strong>{% if m.is_ping %} <span class="badge grey">ping</span>{% endif %}</td>
+      <td>{{ m.body }}</td>
+      <td>{{ m.device_name }}<br><span class="muted mono">{{ m.device_id }}</span></td>
+      <td>{{ m.timestamp }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}
+  <div class="notice warn" style="margin-top: 14px;">No SMS found. {% if accounts == 0 %}No Firebase account is registered yet — add one on the <a href="/accounts">Firebase Accounts</a> page.{% else %}No message matched, or no new SMS has arrived yet.{% endif %}</div>
+  {% endif %}
+</div>
+{% endblock %}

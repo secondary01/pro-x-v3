@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Log in — PRO X PANEL{% endblock %}
+{% block content %}
+<div class="card" style="max-width: 480px; margin: 24px auto;">
+  <h2>Log in to PRO X Panel</h2>
+  <p>Enter your dashboard token. It is stored only in your browser cookie — never in any file on the server.</p>
+  {% if token_missing %}
+  <div class="notice warn" style="margin-top: 12px;">The dashboard token is not configured on the server yet. Set <span class="mono">DASHBOARD_TOKEN</span> in the Render environment and redeploy.</div>
+  {% endif %}
+  <form method="post" action="/login">
+    <label for="token">Dashboard token</label>
+    <input type="password" id="token" name="token" autocomplete="current-password" placeholder="Paste your DASHBOARD_TOKEN" required>
+    <div class="row" style="margin-top: 16px;">
+      <button class="btn" type="submit">Log in</button>
+    </div>
+  </form>
+  <p class="muted" style="margin-top: 14px;">A viewer token (VIEWER_TOKEN) can also be used — it only allows viewing, no changes.</p>
+</div>
+{% endblock %}

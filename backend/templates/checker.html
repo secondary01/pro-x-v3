@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+{% block title %}Checker — PRO X PANEL{% endblock %}
+{% block content %}
+<div class="card">
+  <div class="row space">
+    <h2>NexChecker</h2>
+    <span class="badge {% if nex.active > 0 %}green{% else %}amber{% endif %}">{{ nex.active }} / {{ nex.total }} platforms active</span>
+  </div>
+  <p>Checks whether a mobile number is already registered on a platform. No OTP is ever sent by a check.</p>
+  <form method="post" action="/checker">
+    <div class="row">
+      <div class="field">
+        <label for="platform">Platform</label>
+        <select id="platform" name="platform">
+          {% for p in platforms %}
+          <option value="{{ p.key }}" {% if selected_platform == p.key %}selected{% endif %}>{{ p.label }}{% if p.status != 'active' %} — needs setup{% endif %}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label for="phone">Mobile number (10 digits)</label>
+        <input type="tel" id="phone" name="phone" value="{{ phone or '' }}" placeholder="9876543210" pattern="[0-9 +\-]{10,13}" maxlength="13" required>
+      </div>
+      <div style="align-self: flex-end;">
+        <button class="btn" type="submit">Check</button>
+      </div>
+    </div>
+  </form>
+  <form method="post" action="/checker/all" style="margin-top: 12px;">
+    <input type="hidden" name="phone" value="{{ phone or '' }}">
+    <p class="muted">Or check the number on every platform at once (may take up to ~25 seconds — the page will load when all results are in).</p>
+    <button class="btn ghost" type="submit">Check on all platforms</button>
+  </form>
+  {% if result %}
+  <h3>Result</h3>
+  <table>
+    <tr><th>Platform</th><th>Number</th><th>Verdict</th><th>Detail</th></tr>
+    <tr>
+      <td>{{ result.platform_label }}</td>
+      <td class="mono">{{ result.phone }}</td>
+      <td>
+        {% if result.verdict == 'ACTIVE' %}<span class="badge red">REGISTERED (USED)</span>
+        {% elif result.verdict == 'EMPTY' %}<span class="badge green">NOT REGISTERED (FRESH)</span>
+        {% else %}<span class="badge amber">UNKNOWN</span>{% endif %}
+      </td>
+      <td>{{ result.detail }}{% if result.setup_hint %}<br><span class="muted">{{ result.setup_hint }}</span>{% endif %}</td>
+    </tr>
+  </table>
+  {% endif %}
+  {% if all_results %}
+  <h3>All-platform results for <span class="mono">{{ phone }}</span></h3>
+  <table>
+    <tr><th>Platform</th><th>Verdict</th><th>Detail</th></tr>
+    {% for r in all_results %}
+    <tr>
+      <td>{{ r.label }}</td>
+      <td>
+        {% if r.verdict == 'ACTIVE' %}<span class="badge red">REGISTERED</span>
+        {% elif r.verdict == 'EMPTY' %}<span class="badge green">NOT REGISTERED</span>
+        {% else %}<span class="badge amber">UNKNOWN</span>{% endif %}
+      </td>
+      <td>{{ r.detail }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% endif %}
+</div>
+
+<div class="card">
+  <h2>All platforms</h2>
+  <table>
+    <tr><th>Platform</th><th>Category</th><th>Status</th><th>How it checks / what it needs</th></tr>
+    {% for p in platforms %}
+    <tr>
+      <td><strong>{{ p.label }}</strong></td>
+      <td>{{ p.category }}</td>
+      <td>{% if p.status == 'active' %}<span class="badge green">Active</span>{% else %}<span class="badge amber">Needs setup</span>{% endif %}</td>
+      <td>{% if p.status == 'active' %}{{ p.mechanism }}{% else %}{{ p.setup_hint }}{% endif %}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% if nex.browser %}
+  <p class="muted" style="margin-top: 10px;">Browser engine: {{ nex.browser }}</p>
+  {% endif %}
+</div>
+
+<div class="card">
+  <h2>Recent checks</h2>
+  {% if recent_checks %}
+  <table>
+    <tr><th>Service</th><th>Number</th><th>Verdict</th><th>Operator</th><th>When</th></tr>
+    {% for c in recent_checks %}
+    <tr>
+      <td>{{ c.service }}</td>
+      <td class="mono">{{ c.number }}</td>
+      <td>{% if c.verdict == 'ACTIVE' %}<span class="badge red">USED</span>{% elif c.verdict == 'EMPTY' %}<span class="badge green">FRESH</span>{% else %}<span class="badge grey">{{ c.verdict }}</span>{% endif %}</td>
+      <td>{{ c.operator or '—' }}</td>
+      <td>{{ c.checked_at }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}
+  <p>No checks saved yet. Run a check above and it will appear here.</p>
+  {% endif %}
+</div>
+{% endblock %}
