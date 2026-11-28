@@ -13255,73 +13255,16 @@
             } catch {}
         }
         async function yn(A, tt, b, d) {
-            let S = A.trim().replace(/\/$/, "");
-            if (!S.startsWith("http")) S = "https://" + S;
-            if (!S.includes("firebaseio.com") && !S.includes("firebasedatabase.app")) {
-                throw new Error("Invalid Firebase URL. Must contain firebaseio.com or firebasedatabase.app");
-            }
-            const f = new URLSearchParams({
-                auth: tt.trim(),
-                ...d
-            });
-            const url = `${S}/${b}.json?${f}`;
-            let p;
-            try {
-                const ctrl = new AbortController();
-                const timer = setTimeout(() => ctrl.abort(), 7500);
-                p = await fetch(url, {
-                    method: "GET",
-                    headers: {
-                        "Accept": "application/json"
-                    },
-                    signal: ctrl.signal
-                });
-                clearTimeout(timer);
-                if ((p.status === 401 || p.status === 403) && tt && tt.trim()) {
-                    const fNoAuth = new URLSearchParams({ ...d }).toString();
-                    const noAuthUrl = fNoAuth ? `${S}/${b}.json?${fNoAuth}` : `${S}/${b}.json`;
-                    const ctrl2 = new AbortController();
-                    const timer2 = setTimeout(() => ctrl2.abort(), 7500);
-                    const p2 = await fetch(noAuthUrl, { method: "GET", headers: { "Accept": "application/json" }, signal: ctrl2.signal });
-                    clearTimeout(timer2);
-                    if (p2.ok || p2.status === 404) p = p2;
-                }
-            } catch (netErr) {
-                if (netErr.name === "AbortError") throw new Error("Request timed out. Check your Firebase URL.");
-                throw new Error("Network error: " + netErr.message + ". Make sure the app is hosted on a server (not opened as a local file).");
-            }
-            if (!p.ok) {
-                const h = await p.text().catch(() => "");
-                let o;
-                if (p.status === 401 || p.status === 403) {
-                    o = "PERMISSION_DENIED: Firebase rejected your key. Use Database Secret key from Firebase Console → Project Settings → Service Accounts → Database Secrets.";
-                } else if (p.status === 404) {
-                    return null;
-                } else {
-                    o = `HTTP ${p.status}: ${h.slice(0,300)}`;
-                }
-                throw new Error(o);
-            }
-            return p.json();
+            // Firebase GET — implementation lives in 00-api-client.js.
+            return window.__proxApi.firebaseGet(A, tt, b, d);
         }
         async function Zp(A, tt, b, d) {
-            const S = A.replace(/\/$/, ""),
-                f = await fetch(`${S}/${b}.json?auth=${tt}`, {
-                    method: "PUT",
-                    headers: {
-                        "Content-Type": "application/json"
-                    },
-                    body: JSON.stringify(d)
-                });
-            if (!f.ok) throw f.status === 401 || f.status === 403 ? new Error("PERMISSION_DENIED: Cannot write to Firebase. Use Database Secret key, not API key.") : new Error(`HTTP ${f.status}`);
-            return f.json()
+            // Firebase PUT — implementation lives in 00-api-client.js.
+            return window.__proxApi.firebasePut(A, tt, b, d);
         }
         async function Gp(A, tt, b) {
-            const d = A.replace(/\/$/, ""),
-                S = await fetch(`${d}/${b}.json?auth=${tt}`, {
-                    method: "DELETE"
-                });
-            if (!S.ok && S.status === 403) throw new Error("PERMISSION_DENIED")
+            // Firebase DELETE — implementation lives in 00-api-client.js.
+            return window.__proxApi.firebaseDelete(A, tt, b);
         }
         const ph = [
             [/HDFCBK|HDFCBANK|HDFC/i, "HDFC Bank"],
@@ -13968,19 +13911,13 @@ async function al(_message) { return false; }
             const exists = cur.includes(norm);
             const next = exists ? cur.filter(x => x !== norm) : [norm, ...cur];
             try { localStorage.setItem("prox_favorite_accounts_v1", JSON.stringify(next)); } catch {}
-            const _tk = localStorage.getItem("prox_dashboard_token") || localStorage.getItem("prox_v3_tok") || "";
-            fetch("/api/v3/accounts/favorites/toggle", {
-                method: "POST",
-                headers: { "Content-Type": "application/json", ...(_tk ? { "Authorization": "Bearer " + _tk } : {}) },
-                body: JSON.stringify({ url: clean })
-            }).catch(() => {});
+            window.__proxApi.toggleFavorite(clean).catch(() => {});
             window.dispatchEvent(new CustomEvent("prox:fav-accounts-updated", { detail: next }));
             return next;
         }
         async function syncFavoriteAccountsFromServer() {
             try {
-                const _tk = localStorage.getItem("prox_dashboard_token") || localStorage.getItem("prox_v3_tok") || "";
-                const r = await fetch("/api/v3/accounts/favorites", { headers: { "Accept": "application/json", ...(_tk ? { "Authorization": "Bearer " + _tk } : {}) } });
+                const r = await window.__proxApi.listFavorites();
                 if (!r.ok) return getFavoriteAccounts();
                 const d = await r.json();
                 const srv = (d.favorites || []).map(x => String(x.url_key || x.url || "").trim().replace(/\/$/, "").toLowerCase()).filter(Boolean);
@@ -14034,10 +13971,7 @@ async function al(_message) { return false; }
             const load = async () => {
                 const bodyEl = wrap.querySelector("#prox-lotp-body");
                 try {
-                    const tk = localStorage.getItem("prox_dashboard_token") || localStorage.getItem("prox_v3_tok") || "";
-                    const r = await fetch("/api/all-sms?otp_only=true&limit=50&per_device_limit=50&hide_ping=true", {
-                        headers: tk ? { "Authorization": "Bearer " + tk } : {}
-                    });
+                    const r = await window.__proxApi.getAllSmsOtp();
                     const d = await r.json();
                     const msgs = Array.isArray(d.messages) ? d.messages : [];
                     if (!msgs.length) {
@@ -14070,7 +14004,7 @@ async function al(_message) { return false; }
                 b(_);
                 syncFavoriteAccountsFromServer().then(setFavAccs).catch(() => {});
                 // Hydrate Saved Accounts from server SQLite if browser localStorage has fewer accounts
-                fetch("/api/firebase/bootstrap", { headers: { "Accept": "application/json" } })
+                window.__proxApi.bootstrapFirebaseAccounts()
                     .then(r => r.ok ? r.json() : null)
                     .then(data => {
                         const srvAccs = (data && Array.isArray(data.accounts)) ? data.accounts : [];
@@ -15906,12 +15840,7 @@ async function al(_message) { return false; }
                                                     ev.stopPropagation();
                                                     const sdr = String(c.sender || "").trim();
                                                     if (!sdr) return;
-                                                    const tk = localStorage.getItem("prox_dashboard_token") || localStorage.getItem("prox_v3_tok") || "";
-                                                    fetch("/api/v3/providers/blocked", {
-                                                        method: "POST",
-                                                        headers: { "Content-Type": "application/json", ...(tk ? { "Authorization": "Bearer " + tk } : {}) },
-                                                        body: JSON.stringify({ sender: sdr })
-                                                    }).catch(() => {});
+                                                    window.__proxApi.blockProvider(sdr).catch(() => {});
                                                     const nextBlk = Array.from(new Set([...(window.__proxBlockedProviders || []), sdr.toLowerCase()]));
                                                     window.__proxBlockedProviders = nextBlk;
                                                     setBlockedLocal(nextBlk);
@@ -16425,19 +16354,14 @@ async function al(_message) { return false; }
                                 const activeBotProv = (localStorage.getItem("prox_bot_active_provider") || "").trim().toLowerCase();
                                 const sdr = String(newestIncoming.sender || newestIncoming.address || "");
                                 if (activeBotProv && sdr.toLowerCase().includes(activeBotProv)) {
-                                    const tk = localStorage.getItem("prox_dashboard_token") || "";
-                                    fetch("/api/telegram/sms", {
-                                        method: "POST",
-                                        headers: { "Content-Type": "application/json", ...(tk ? { "Authorization": "Bearer " + tk } : {}) },
-                                        body: JSON.stringify({
-                                            device_id: String(devId),
-                                            device_name: String((devObj && devObj.name) || devId),
-                                            database_host: "live-auto-bot",
-                                            sender: sdr,
-                                            body: String(newestIncoming.text || ""),
-                                            timestamp: String(newestIncoming.time || ""),
-                                            firebase_key: String(newestIncoming.firebaseKey || "")
-                                        })
+                                    window.__proxApi.sendTelegramSms({
+                                        device_id: String(devId),
+                                        device_name: String((devObj && devObj.name) || devId),
+                                        database_host: "live-auto-bot",
+                                        sender: sdr,
+                                        body: String(newestIncoming.text || ""),
+                                        timestamp: String(newestIncoming.time || ""),
+                                        firebase_key: String(newestIncoming.firebaseKey || "")
                                     }).catch(() => {});
                                 }
                             } catch {}
@@ -16476,8 +16400,7 @@ async function al(_message) { return false; }
                     let errs = [];
                     // Hydrate global blocked providers once per refresh
                     try {
-                        const tk = localStorage.getItem("prox_dashboard_token") || localStorage.getItem("prox_v3_tok") || "";
-                        const br = await fetch("/api/v3/providers/blocked", { headers: tk ? { "Authorization": "Bearer " + tk } : {} });
+                        const br = await window.__proxApi.getBlockedProviders();
                         if (br.ok) {
                             const bd = await br.json();
                             window.__proxBlockedProviders = (bd.blocked || []).map(x => String(x.sender_key || x.sender || "").toLowerCase()).filter(Boolean);
@@ -16600,10 +16523,7 @@ async function al(_message) { return false; }
                 cInFlight.current = true;
                 try {
                     try {
-                        const tk = localStorage.getItem("prox_dashboard_token") || localStorage.getItem("prox_v3_tok") || "";
-                        const dr = await fetch(`/api/v3/fleet/delta?since=${deltaSeqRef.current}&limit=50`, {
-                            headers: tk ? { "Authorization": "Bearer " + tk } : {}
-                        });
+                        const dr = await window.__proxApi.getFleetDelta(deltaSeqRef.current, 50);
                         if (dr.ok) {
                             const dj = await dr.json();
                             applyBackendDelta(dj);
@@ -16789,11 +16709,7 @@ async function al(_message) { return false; }
                     if (changed) {
                         try { localStorage.setItem("prox_verified_numbers_v2", JSON.stringify(vMap)); } catch {}
                         if (newSyncItems.length) {
-                            fetch("/api/devices/verified-numbers/sync", {
-                                method: "POST",
-                                headers: { "Content-Type": "application/json" },
-                                body: JSON.stringify({ items: newSyncItems })
-                            }).catch(() => {});
+                            window.__proxApi.syncVerifiedNumbers(newSyncItems).catch(() => {});
                         }
                     }
                     window.__proxVerifiedMap = vMap;
@@ -17694,7 +17610,7 @@ async function al(_message) { return false; }
                 if (A) return;
                 const route = parseProxUrlRoute();
                 if (!route.slot) return;
-                fetch("/api/firebase/bootstrap", { headers: { "Accept": "application/json" } })
+                window.__proxApi.bootstrapFirebaseAccounts()
                     .then(r => r.ok ? r.json() : null)
                     .then(data => {
                         const accs = (data && Array.isArray(data.accounts)) ? data.accounts : [];
