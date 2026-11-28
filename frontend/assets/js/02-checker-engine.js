@@ -1,5 +1,6 @@
 (()=>{
-const _proxAuthHdr=(extra={})=>{try{const tk=localStorage.getItem('prox_dashboard_token')||localStorage.getItem('prox_v3_tok')||'';return tk?{...extra,Authorization:'Bearer '+tk}:extra;}catch{return extra;}};
+// All server communication goes through window.__proxApi (00-api-client.js).
+// This file is UI logic only.
 
  const launch=document.getElementById('checker-launch'),overlay=document.getElementById('checker-overlay');
  const close=()=>overlay.style.display='none';
@@ -67,7 +68,7 @@ const _proxAuthHdr=(extra={})=>{try{const tk=localStorage.getItem('prox_dashboar
 
  const hydrateSavedCheckerResults=async()=>{
    try{
-     const r=await fetch('/api/checker/saved',{headers:_proxAuthHdr({'Accept':'application/json'})});
+     const r=await window.__proxApi.getCheckerSaved();
      if(!r.ok)return;
      const d=await r.json();
      if(typeof d.api_keys_count==='number'&&d.api_keys_count>0){
@@ -118,11 +119,7 @@ const _proxAuthHdr=(extra={})=>{try{const tk=localStorage.getItem('prox_dashboar
    if(spinner)spinner.style.display='block';
    back.style.display='inline-block';back.title='Close result';
    try{
-     const response=await fetch('/api/check',{
-       method:'POST',
-       headers:_proxAuthHdr({'Content-Type':'application/json','Accept':'application/json'}),
-       body:JSON.stringify({service,number})
-     });
+     const response=await window.__proxApi.checkNumber(service, number);
      let data={};try{data=await response.json();}catch{}
      if(!response.ok)throw new Error(data.detail||('API request failed · HTTP '+response.status));
      const verdict=String(data.verdict||'UNKNOWN').toUpperCase();
@@ -210,7 +207,7 @@ const _proxAuthHdr=(extra={})=>{try{const tk=localStorage.getItem('prox_dashboar
    // instead of staying stuck on "Loading services…".
    let plats=null;
    try{
-     const r=await fetch('/api/nex/platforms',{headers:_proxAuthHdr({'Accept':'application/json'})});
+     const r=await window.__proxApi.nexPlatforms();
      if(r.ok){const d=await r.json();if(Array.isArray(d.platforms)&&d.platforms.length)plats=d.platforms;}
    }catch{}
    let labels=[];
@@ -220,7 +217,7 @@ const _proxAuthHdr=(extra={})=>{try{const tk=localStorage.getItem('prox_dashboar
      plats.forEach(p=>{const l=String(p.label||p.key||'').trim();serviceStatusByLabel[l]=p.status||'';serviceHintByLabel[l]=p.setup_hint||'';});
    }else{
      try{
-       const r=await fetch('/api/services',{headers:_proxAuthHdr({'Accept':'application/json'})});
+       const r=await window.__proxApi.getServices();
        let d={};try{d=await r.json();}catch{}
        if(!r.ok)throw new Error(d.detail||('HTTP '+r.status));
        const list=Array.isArray(d)?d:(Array.isArray(d.services)?d.services:Array.isArray(d.data)?d.data:[]);
@@ -505,10 +502,7 @@ const _proxAuthHdr=(extra={})=>{try{const tk=localStorage.getItem('prox_dashboar
            const timer=setTimeout(()=>controller.abort(),6000);
            let response;
            try{
-             response=await fetch(target,{headers:_proxAuthHdr({Accept:'application/json'}),signal:controller.signal});
-             if((response.status===401||response.status===403)){
-               response=await fetch(nodePath,{headers:_proxAuthHdr({Accept:'application/json'}),signal:controller.signal});
-             }
+             response=await window.__proxApi.firebaseFetch(target,{signal:controller.signal});
            }finally{clearTimeout(timer);}
          if(!response.ok){
            if(response.status===401||response.status===403){errors++;break;}
@@ -634,11 +628,7 @@ const _proxAuthHdr=(extra={})=>{try{const tk=localStorage.getItem('prox_dashboar
        const device=targets[idx];
        progress.textContent=`Checking ${autoSelectedService} (NexChecker · ${activeApiKeyCount} live) · ${done+1}/${targets.length} · ${device.name} (${device.phone})`;
        try{
-         const response=await fetch('/api/check',{
-           method:'POST',
-           headers:_proxAuthHdr({'Content-Type':'application/json','Accept':'application/json'}),
-           body:JSON.stringify({service:autoSelectedService,number:device.phone,force:!!forceRecheck})
-         });
+         const response=await window.__proxApi.checkNumber(autoSelectedService, device.phone, !!forceRecheck);
          let data={};try{data=await response.json();}catch{}
          if(!response.ok)throw new Error(data.detail||('HTTP '+response.status));
          device.checkState=getVerdictFromApi(data);

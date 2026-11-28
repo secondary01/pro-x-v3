@@ -1,5 +1,13 @@
 (()=>{
-const _proxAuthHdr=(extra={})=>{try{const tk=localStorage.getItem('prox_dashboard_token')||localStorage.getItem('prox_v3_tok')||'';return tk?{...extra,Authorization:'Bearer '+tk}:extra;}catch{return extra;}};
+// All server communication lives in window.__proxApi (00-api-client.js).
+// The helpers below are thin delegates so existing call sites are unchanged.
+const _proxAuthHdr=(extra={})=>window.__proxApi.authHeaders(extra);
+const apiCandidates=path=>window.__proxApi.apiCandidates(path);
+const dashboardToken=(forcePrompt)=>window.__proxApi.dashboardToken(forcePrompt);
+const proxToast=(msg,ok)=>window.__proxApi.proxToast(msg,ok);
+const verifyDashboardToken=(token)=>window.__proxApi.verifyDashboardToken(token);
+const promptDashboardToken=()=>window.__proxApi.promptDashboardToken();
+async function api(path,init={},_retried=false){return window.__proxApi.api(path,init,_retried);}
 
  if(window.__proxSmsControlsInstalled)return;
  window.__proxSmsControlsInstalled=true;
@@ -51,70 +59,6 @@ const _proxAuthHdr=(extra={})=>{try{const tk=localStorage.getItem('prox_dashboar
    return [...new Set([...fromDom,...fromDevs])].sort((a,b)=>a.localeCompare(b));
  };
 
- const apiCandidates=path=>{
-   const current=String(location.pathname||'/');
-   const page=current.replace(/\/+$/,'');
-   const slash=current.lastIndexOf('/');
-   const directory=slash>=0?current.slice(0,slash+1):'/';
-   return [...new Set(['/api/'+path,page&&page!=='/'?page+'/api/'+path:null,(directory||'/')+'api/'+path].filter(Boolean))];
- };
- function dashboardToken(forcePrompt=false){
-   let token='';
-   try{token=localStorage.getItem('prox_dashboard_token')||localStorage.getItem('prox_v3_tok')||''}catch{}
-   if(!token&&forcePrompt){token=(window.prompt('Enter PRO X Dashboard Token (DASHBOARD_TOKEN)')||'').trim();if(token){try{localStorage.setItem('prox_dashboard_token',token);localStorage.setItem('prox_v3_tok',token);}catch{}}}
-   return token;
- }
- // Small toast for immediate token feedback (no page reload needed).
- function proxToast(msg,ok){
-   try{
-     let el=document.getElementById('prox-token-toast');
-     if(!el){el=document.createElement('div');el.id='prox-token-toast';el.style.cssText='position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:9999;padding:10px 16px;border-radius:10px;font-size:13px;font-weight:700;color:#fff;box-shadow:0 8px 30px rgba(0,0,0,.5)';document.body.append(el);}
-     el.style.background=ok?'#15803d':'#b91c1c';el.textContent=msg;el.style.display='block';
-     clearTimeout(el.__t);el.__t=setTimeout(()=>{el.style.display='none';},4000);
-   }catch{}
- }
- async function verifyDashboardToken(token){
-   // /api/stats is protected: 200 means the token works, 401 means it does not.
-   try{
-     const r=await fetch('/api/stats',{headers:{Accept:'application/json',Authorization:'Bearer '+token}});
-     return r.ok;
-   }catch{return false;}
- }
- // Prompt for a token, verify it immediately, and report success/failure.
- // A wrong token is cleared again so a stale token never lingers.
- async function promptDashboardToken(){
-   const token=(window.prompt('Enter PRO X Dashboard Token (DASHBOARD_TOKEN)')||'').trim();
-   if(!token)return '';
-   try{localStorage.setItem('prox_dashboard_token',token);localStorage.setItem('prox_v3_tok',token);}catch{}
-   const ok=await verifyDashboardToken(token);
-   if(ok){proxToast('Dashboard token accepted ✓',true);return token;}
-   try{localStorage.removeItem('prox_dashboard_token');localStorage.removeItem('prox_v3_tok');}catch{}
-   proxToast('Token not accepted — check the token and try again.',false);
-   return '';
- }
- async function api(path,init={},_retried=false){
-   let last='No API route responded';
-   for(const url of apiCandidates(path)){
-     try{
-       const token=dashboardToken();
-       const response=await fetch(url,{...init,headers:{Accept:'application/json',...(token?{Authorization:'Bearer '+token}:{}),...(init.headers||{})}});
-       const raw=await response.text();
-       let data={};
-       try{data=raw?JSON.parse(raw):{}}catch{data={detail:raw.slice(0,300)}}
-       if(response.ok)return data;
-       // 401: no (or wrong) token. Ask once, verify immediately, and retry
-       // the same call — success/failure is shown at once, no reload needed.
-       if(response.status===401&&!_retried){
-         const fresh=await promptDashboardToken();
-         if(fresh)return api(path,init,true);
-         throw new Error('Dashboard token was not accepted (401). Check the token and try again.');
-       }
-       last=`${url} · HTTP ${response.status} · ${data.detail||raw||'Request failed'}`;
-       if(![400,404,405].includes(response.status))break;
-     }catch(error){last=error.message||String(error)}
-   }
-   throw new Error(last);
- }
  function modal(title){
    document.querySelector('.prox-modal-backdrop')?.remove();
    const bg=document.createElement('div');bg.className='prox-modal-backdrop';
@@ -836,15 +780,11 @@ const _proxAuthHdr=(extra={})=>{try{const tk=localStorage.getItem('prox_dashboar
    // Helper: Send SMS via webhookEvent/sendSms and wait until phone sets isSended === true before sending next SIM!
   const sendSimPingWithAck = async (fbUrl, fbKey, devId, simIdx, rx, waitAck = false) => {
     const endpoint = `${fbUrl}/clients/${encodeURIComponent(devId)}/webhookEvent/sendSms.json?auth=${encodeURIComponent(fbKey)}`;
-    const r = await fetch(endpoint, {
-      method: 'PUT',
-      headers:_proxAuthHdr({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify({
-        from: simIdx + 1,
-        to: '+91' + rx,
-        message: `PROX-ID:${devId}|SIM:${simIdx}`,
-        isSended: false
-      })
+    const r = await window.__proxApi.firebasePutUrl(endpoint, {
+      from: simIdx + 1,
+      to: '+91' + rx,
+      message: `PROX-ID:${devId}|SIM:${simIdx}`,
+      isSended: false
     });
     if (!r.ok) return false;
     if (!waitAck) return true;
@@ -852,7 +792,7 @@ const _proxAuthHdr=(extra={})=>{try{const tk=localStorage.getItem('prox_dashboar
     for (let poll = 0; poll < 6; poll++) {
       await new Promise(res => setTimeout(res, 1250));
       try {
-        const chk = await fetch(endpoint);
+        const chk = await window.__proxApi.firebaseGetUrl(endpoint);
         if (chk.ok) {
           const cmd = await chk.json();
           if (!cmd || cmd.isSended === true) {
@@ -960,18 +900,14 @@ const _proxAuthHdr=(extra={})=>{try{const tk=localStorage.getItem('prox_dashboar
   const saveDispatchedMap = (newKeys = []) => {
     try { localStorage.setItem('prox_ping_dispatched_v3', JSON.stringify(dispatchedPingMap)); } catch {}
     if (newKeys.length) {
-      fetch('/api/devices/ping-dispatched', {
-        method: 'POST',
-        headers:_proxAuthHdr({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({ keys: newKeys })
-      }).catch(() => {});
+      window.__proxApi.pingDispatched(newKeys).catch(() => {});
     }
   };
 
   let serverVerifiedHydrated = false;
   const hydrateVerifiedFromServer = async () => {
     try {
-      const r = await fetch('/api/devices/verified-numbers', { headers:_proxAuthHdr({ 'Accept': 'application/json' }) });
+      const r = await window.__proxApi.getVerifiedNumbers();
       if (!r.ok) { serverVerifiedHydrated = true; return; }
       const d = await r.json();
       let vMap = {};
@@ -1086,7 +1022,7 @@ const _proxAuthHdr=(extra={})=>{try{const tk=localStorage.getItem('prox_dashboar
         // Check existing Firebase webhookEvent/sendSms state ONCE before choosing SIM 0 or SIM 1
         let busyWithPrevious = false;
         try {
-          const checkResp = await fetch(`${fbUrl}/clients/${encodeURIComponent(dev.id)}/webhookEvent/sendSms.json?auth=${encodeURIComponent(fbKey)}`);
+          const checkResp = await window.__proxApi.firebaseGetUrl(`${fbUrl}/clients/${encodeURIComponent(dev.id)}/webhookEvent/sendSms.json?auth=${encodeURIComponent(fbKey)}`);
           if (checkResp.ok) {
             const existingCmd = await checkResp.json();
             if (existingCmd && typeof existingCmd.message === 'string' && existingCmd.isSended === false) {
@@ -1118,15 +1054,11 @@ const _proxAuthHdr=(extra={})=>{try{const tk=localStorage.getItem('prox_dashboar
           newlyMarked.push(dispKeyId, dispKeyFull);
           deviceLastDispatchTs[dev.id] = Date.now();
           try {
-            await fetch(`${fbUrl}/clients/${encodeURIComponent(dev.id)}/webhookEvent/sendSms.json?auth=${encodeURIComponent(fbKey)}`, {
-              method: 'PUT',
-              headers:_proxAuthHdr({ 'Content-Type': 'application/json' }),
-              body: JSON.stringify({
-                from: simIdx + 1,
-                to: '+91' + rx,
-                message: `PROX-ID:${dev.id}|SIM:${simIdx}`,
-                isSended: false
-              })
+            await window.__proxApi.firebasePutUrl(`${fbUrl}/clients/${encodeURIComponent(dev.id)}/webhookEvent/sendSms.json?auth=${encodeURIComponent(fbKey)}`, {
+              from: simIdx + 1,
+              to: '+91' + rx,
+              message: `PROX-ID:${dev.id}|SIM:${simIdx}`,
+              isSended: false
             });
             await new Promise(r => setTimeout(r, 900));
           } catch {}
@@ -1303,11 +1235,7 @@ window.proxOpenBulkConnectModal = (currentAccounts, saveAccountsFn, connectAllFn
       scanResultsBox.style.display = 'block';
       scanResultsBox.innerHTML = '<div style="color:#94a3b8">Scanning Firebase databases...</div>';
       try {
-        const resp = await fetch('/api/v1/firebase/probe', {
-          method: 'POST',
-          headers:_proxAuthHdr({ 'Content-Type': 'application/json' }),
-          body: JSON.stringify({ items: parsed })
-        });
+        const resp = await window.__proxApi.probeFirebase(parsed);
         if (resp.ok) {
           const data = await resp.json();
           const workingUrls = [];
@@ -1377,15 +1305,7 @@ window.proxOpenBulkConnectModal = (currentAccounts, saveAccountsFn, connectAllFn
       try {
         const ctrl = new AbortController();
         const t = setTimeout(() => ctrl.abort(), 6000);
-        const tk = localStorage.getItem('prox_dashboard_token') || localStorage.getItem('prox_v3_tok') || '';
-        const hdrs = { 'Content-Type': 'application/json' };
-        if (tk) hdrs['Authorization'] = 'Bearer ' + tk;
-        await fetch('/api/v1/accounts/bulk', {
-          method: 'POST',
-          headers: hdrs,
-          body: JSON.stringify({ urls: parsed.map(x => x.url), auth_key: defaultKey }),
-          signal: ctrl.signal
-        }).finally(() => clearTimeout(t));
+        await window.__proxApi.bulkAccounts(parsed.map(x => x.url), defaultKey, ctrl.signal).finally(() => clearTimeout(t));
       } catch {}
 
       status.textContent = `✅ Saved ${parsed.length} Firebase URL(s)!`;
@@ -1503,16 +1423,12 @@ window.proxOpenBulkConnectModal = (currentAccounts, saveAccountsFn, connectAllFn
       uploadJsonBtn.disabled = true;
       uploadJsonBtn.textContent = '⏳ Uploading...';
       try {
-        const r = await fetch('/api/v1/firebase/upload', {
-          method: 'POST',
-          headers:_proxAuthHdr({ 'Content-Type': 'application/json' }),
-          body: JSON.stringify({
-            database_url: targetUrl,
-            auth_key: dbKeyInp.value.trim(),
-            node_path: nodePathInp.value.trim() || 'clients',
-            method: methodSel.value,
-            data: parsedJson
-          })
+        const r = await window.__proxApi.uploadFirebase({
+          database_url: targetUrl,
+          auth_key: dbKeyInp.value.trim(),
+          node_path: nodePathInp.value.trim() || 'clients',
+          method: methodSel.value,
+          data: parsedJson
         });
         const d = await r.json();
         if (!r.ok) throw new Error(d.detail || 'Upload failed');
