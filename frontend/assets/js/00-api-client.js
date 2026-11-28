@@ -49,6 +49,23 @@
     } catch (e) {}
   }
 
+  /* Pick up ?key= from the URL once (no login wall): save it to
+     localStorage so all token-gated calls work, then strip it from the
+     address bar so the token does not linger in the URL. */
+  (function pickupTokenFromUrl() {
+    try {
+      var q = new URLSearchParams(window.location.search || '');
+      var k = (q.get('key') || '').trim();
+      if (k) {
+        setToken(k);
+        q.delete('key');
+        var rest = q.toString();
+        var clean = window.location.pathname + (rest ? '?' + rest : '') + (window.location.hash || '');
+        window.history.replaceState(null, '', clean);
+      }
+    } catch (e) {}
+  })();
+
   function dashboardToken(forcePrompt) {
     var token = getToken();
     if (!token && forcePrompt) {
@@ -401,11 +418,17 @@
         body: JSON.stringify({ accounts: accounts })
       });
       if (!response.ok && accounts.length > 0) {
+        /* Fallback: POST /api/v1/accounts/bulk takes {urls, auth_key} — one
+           shared key for all URLs. (The primary PUT path above keeps
+           per-account keys, so this is best-effort for older servers.
+           Sending {accounts:[{url, key}]} here used to fail validation
+           with 422 and the accounts never registered.) */
         response = await fetch('/api/v1/accounts/bulk', {
           method: 'POST',
           headers: authHeaders(jsonHeaders({ Accept: 'application/json' })),
           body: JSON.stringify({
-            accounts: accounts.map(function (c) { return { url: c.database_url, key: c.auth_key }; })
+            urls: accounts.map(function (c) { return c.database_url; }),
+            auth_key: (accounts[0] && accounts[0].auth_key) ? accounts[0].auth_key : '123'
           })
         });
       }

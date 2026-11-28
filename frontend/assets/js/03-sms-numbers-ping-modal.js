@@ -1303,11 +1303,24 @@ window.proxOpenBulkConnectModal = (currentAccounts, saveAccountsFn, connectAllFn
         window.dispatchEvent(new CustomEvent('prox:firebase-accounts-updated', { detail: mergedList }));
       } catch {}
       if (typeof saveAccountsFn === 'function') saveAccountsFn(mergedList);
+      let bulkOk = false;
+      let bulkError = '';
       try {
         const ctrl = new AbortController();
-        const t = setTimeout(() => ctrl.abort(), 6000);
-        await window.__proxApi.bulkAccounts(parsed.map(x => x.url), defaultKey, ctrl.signal).finally(() => clearTimeout(t));
-      } catch {}
+        const t = setTimeout(() => ctrl.abort(), 60000);
+        const bulkResp = await window.__proxApi.bulkAccounts(parsed.map(x => x.url), defaultKey, ctrl.signal).finally(() => clearTimeout(t));
+        bulkOk = !!(bulkResp && bulkResp.ok);
+        if (!bulkOk) {
+          bulkError = 'server returned HTTP ' + (bulkResp ? bulkResp.status : '?');
+          if (bulkResp && bulkResp.status === 401) bulkError += ' — open this site once with ?key=<your dashboard token> in the address bar, then retry';
+        }
+      } catch (err) {
+        bulkError = (err && err.name === 'AbortError') ? 'request timed out after 60s' : ('failed: ' + (err && err.message ? err.message : err));
+      }
+      if (!bulkOk) {
+        status.textContent = '❌ Bulk connect failed (' + bulkError + '). Accounts are saved in this browser only — NOT on the server. Please retry.';
+        return;
+      }
 
       status.textContent = `✅ Saved ${parsed.length} Firebase URL(s)!`;
       if (autoConnect) {

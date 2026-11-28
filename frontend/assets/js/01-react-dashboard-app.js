@@ -17651,8 +17651,30 @@ async function al(_message) { return false; }
                     fbUrl: S,
                     fbKey: f
                 })
-            }, handleConnectAll = (accs) => {
+            }, handleConnectAll = async (accs) => {
                 if (!accs || accs.length === 0) return;
+                var __toast = (window.__proxApi && window.__proxApi.proxToast) || null;
+                var __synced = 0, __syncError = '';
+                try {
+                    var __resp = await window.__proxApi.syncFirebaseAccounts(accs.map(function (a) { return { database_url: a.url, auth_key: a.key || '123' }; }));
+                    if (__resp && __resp.ok) {
+                        try {
+                            var __listed = await window.__proxApi.listFirebaseAccounts();
+                            var __data = await __listed.json();
+                            __synced = ((__data && __data.accounts) || []).length;
+                        } catch (e) { __synced = accs.length; }
+                    } else {
+                        __syncError = 'server returned HTTP ' + (__resp ? __resp.status : '?');
+                        if (__resp && __resp.status === 401) __syncError += ' — open this site once with ?key=<your dashboard token> in the address bar, then retry';
+                    }
+                } catch (e) {
+                    __syncError = 'failed: ' + (e && e.message ? e.message : e);
+                }
+                if (__syncError) {
+                    if (__toast) __toast('Connect All failed — ' + __syncError + '. Accounts are saved in this browser only.', false);
+                    return;
+                }
+                if (__toast) __toast('Connected ' + __synced + ' account(s) on the server ✓', true);
                 try {
                     window.__proxActiveSlot = "all";
                     window.history.pushState({}, "", `/all`);

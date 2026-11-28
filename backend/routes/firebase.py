@@ -50,6 +50,11 @@ async def register_firebase_account(payload: FirebaseAccountRegistration):
 
 @router.put('/api/firebase/accounts/sync', dependencies=[Depends(require_dashboard_auth)])
 async def sync_firebase_accounts(payload: FirebaseAccountsSync):
+    # Merge-only sync: upsert the accounts the browser sent and NEVER delete
+    # accounts it did not send. A fresh browser/phone with fewer saved
+    # accounts must not wipe the server's registered accounts (that is how
+    # registered_accounts ended up at 0). Deletion happens only through the
+    # explicit DELETE /api/firebase/accounts/{host} endpoint.
     from datetime import datetime, timezone
     synced = set()
     with db_conn() as conn:
@@ -58,13 +63,9 @@ async def sync_firebase_accounts(payload: FirebaseAccountsSync):
             encrypted = _fernet().encrypt(item.auth_key.encode())
             conn.execute('INSERT INTO firebase_accounts(host,database_url,encrypted_auth,updated_at) VALUES(?,?,?,?) ON CONFLICT(host) DO UPDATE SET database_url=excluded.database_url, encrypted_auth=excluded.encrypted_auth, updated_at=excluded.updated_at', (host, item.database_url, encrypted, datetime.now(timezone.utc).isoformat()))
             synced.add(host)
-        existing = [r[0] for r in conn.execute('SELECT host FROM firebase_accounts').fetchall()]
-        removed = [host for host in existing if host not in synced]
-        for host in removed:
-            conn.execute('DELETE FROM firebase_accounts WHERE host=?', (host,))
     _save_accounts_backup_file()
-    audit_event('firebase.sync', f'accounts={len(synced)} removed={len(removed)}')
-    return {'ok': True, 'synced': len(synced), 'removed': len(removed)}
+    audit_event('firebase.sync', f'accounts={len(synced)} removed=0')
+    return {'ok': True, 'synced': len(synced), 'removed': 0}
 
 @router.put('/api/firebase/favorites/sync', dependencies=[Depends(require_dashboard_auth)])
 async def sync_website_favorites(payload: WebsiteFavoritesSync):

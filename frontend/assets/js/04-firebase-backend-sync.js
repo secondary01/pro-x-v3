@@ -38,9 +38,20 @@
       }
     }
     try {
-      await window.__proxApi.syncFirebaseAccounts(clean);
+      const resp = await window.__proxApi.syncFirebaseAccounts(clean);
+      if (resp && !resp.ok) {
+        const toast = window.__proxApi && window.__proxApi.proxToast;
+        if (resp.status === 401) {
+          if (typeof toast === "function") toast("Server sync needs the dashboard token (401) — open this site once with ?key=YOUR_TOKEN in the address bar, then reload. Accounts are saved in this browser only until then.", false);
+          else console.warn("PRO X Firebase server sync needs the dashboard token (401).");
+        } else if (typeof toast === "function") {
+          toast("Server sync failed (HTTP " + resp.status + ") — accounts are saved in this browser only.", false);
+        }
+      }
     } catch (error) {
       console.warn("PRO X Firebase server sync unavailable:", error);
+      const toast = window.__proxApi && window.__proxApi.proxToast;
+      if (typeof toast === "function") toast("Server sync failed (network) — accounts are saved in this browser only. Reload to retry.", false);
     }
   };
 

@@ -52,7 +52,7 @@ without a token. Line numbers are `backend/app.py` in this clean copy.
 | GET | `/api/firebase/bootstrap` | token* | Server-registered Firebase accounts, to hydrate the browser's Saved Accounts. | 01 `s1` effect + route effect → 00 `bootstrapFirebaseAccounts()` |
 | GET | `/api/firebase/accounts` | token | Server-registered Firebase accounts. | 00 `listFirebaseAccounts()` |
 | POST | `/api/firebase/accounts` | token | Register one Firebase account server-side. Body `{database_url, auth_key}`. | 00 `registerFirebaseAccount()` |
-| PUT | `/api/firebase/accounts/sync` | token | Replace the server's account list. Body `{accounts:[{database_url, auth_key}]}`. Falls back to `POST /api/v1/accounts/bulk` when the answer is not OK. | 04 `syncAccounts()` → 00 `syncFirebaseAccounts()` |
+| PUT | `/api/firebase/accounts/sync` | token | Merge the browser's accounts into the server's list (merge-only — never deletes accounts the browser did not send). Body `{accounts:[{database_url, auth_key}]}`. Falls back to `POST /api/v1/accounts/bulk` when the answer is not OK. | 04 `syncAccounts()` → 00 `syncFirebaseAccounts()` |
 | PUT | `/api/firebase/favorites/sync` | token | Push starred device IDs to the server. Body `{device_ids}`. | 04 `syncFavorites()` → 00 `syncFavorites()` |
 | GET | `/api/firebase/worker-status` | token | Server Firebase worker state (polling, seen messages). | 00 `workerStatus()` |
 | POST | `/api/v1/firebase/probe` | token | "Test & Scan URLs": check a list of Firebase URLs and count devices. Body `{items}`. | 03 Bulk modal scan → 00 `probeFirebase()` |
