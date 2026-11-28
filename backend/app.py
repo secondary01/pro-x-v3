@@ -1380,8 +1380,9 @@ async def _stop_firebase_worker():
 
 @app.get("/")
 async def dashboard():
-    from fastapi.responses import RedirectResponse
-    return RedirectResponse("/v3")
+    # Home page is the original PRO X PANEL dashboard (dashboard.html,
+    # the screenshot UI) — not the /v3 UI. /v3 stays available.
+    return FileResponse(os.path.join(FRONTEND_DIR, "dashboard.html"))
 
 @app.get("/api-check")
 async def api_check_page():
