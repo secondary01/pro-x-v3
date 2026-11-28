@@ -12,6 +12,7 @@ from core.config import log
 from core.db import db_conn
 from core.helpers import _nex_platform_summary
 from core.helpers import audit_event
+from core.helpers import encryption_status
 from core.telegram_send import telegram_settings
 from fastapi import FastAPI, HTTPException, Request, Depends, Header
 import os
@@ -41,7 +42,8 @@ async def health():
     except Exception:
         db_ok = False
     nex = _nex_platform_summary()
-    return {'ok': bool(db_ok), 'database_ok': db_ok, 'api_key_configured': bool(nex['active']), 'api_keys_count': nex['active'], 'nexchecker': {'active_platforms': nex['active'], 'total_platforms': nex['total']}, 'min_seconds_between_checks': MIN_SECONDS_BETWEEN_CHECKS, 'dashboard_auth_configured': bool(os.getenv('DASHBOARD_TOKEN', '').strip()), 'worker_running': worker_ok, 'worker_leader': bool(state._worker_is_leader), 'registered_accounts': accounts, 'telegram_configured': bool(token and chats)}
+    enc = encryption_status()
+    return {'ok': bool(db_ok), 'database_ok': db_ok, 'api_key_configured': bool(nex['active']), 'api_keys_count': nex['active'], 'nexchecker': {'active_platforms': nex['active'], 'total_platforms': nex['total']}, 'min_seconds_between_checks': MIN_SECONDS_BETWEEN_CHECKS, 'dashboard_auth_configured': bool(os.getenv('DASHBOARD_TOKEN', '').strip()), 'worker_running': worker_ok, 'worker_leader': bool(state._worker_is_leader), 'registered_accounts': accounts, 'telegram_configured': bool(token and chats), 'encryption_ok': enc['ok'], 'encryption_source': enc['source'], 'encryption_warning': enc['warning']}
 
 @router.get('/api/ready')
 async def readiness():

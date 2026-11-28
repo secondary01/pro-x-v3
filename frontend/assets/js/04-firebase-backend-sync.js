@@ -5,7 +5,9 @@
    normalizes URLs, listens for account events, and syncs on load. */
 (() => {
 
-  const normalizeFirebaseUrl = (raw) => {
+  /* Shared normalizer from 00-api-client.js (single source of truth);
+     local copy kept only as a fallback if 00 failed to load. */
+  const normalizeFirebaseUrl = (window.__proxApi && window.__proxApi.normalizeFirebaseUrl) || ((raw) => {
     let u = String(raw || "").trim();
     if (!u) return "";
     if (!/^https?:\/\//i.test(u)) u = "https://" + u;
@@ -18,7 +20,7 @@
     } catch {
       return "";
     }
-  };
+  });
 
   const syncAccounts = async (accounts) => {
     const clean = [];

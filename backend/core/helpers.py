@@ -249,7 +249,12 @@ def _fernet():
         try:
             return Fernet(key.encode())
         except Exception:
-            raise RuntimeError("PROX_CREDENTIAL_ENCRYPTION_KEY must be a valid Fernet key")
+            # A set-but-invalid env key must NEVER brick account registration:
+            # Render's "Generate" button produces a random string, not a
+            # Fernet key (44-char urlsafe base64 from Fernet.generate_key()).
+            # Fall back to the local key file and say so loudly in the log
+            # (and in /api/health) instead of raising on every encrypt.
+            log.warning("PROX_CREDENTIAL_ENCRYPTION_KEY is not a valid Fernet key (expected a 44-char urlsafe-base64 key from Fernet.generate_key()); falling back to local key file")
     if not key_path.exists():
         key_path.write_bytes(Fernet.generate_key())
         try:
@@ -257,6 +262,30 @@ def _fernet():
         except OSError:
             pass
     return Fernet(key_path.read_bytes().strip())
+
+
+def encryption_status():
+    """Report whether account encryption works, without raising.
+
+    Returns {"ok", "source", "warning"} where source is "env" (a valid
+    PROX_CREDENTIAL_ENCRYPTION_KEY), "file" (local key file) or "error".
+    The warning names the misconfigured env var so the cause stays visible
+    in /api/health even though sync keeps working via the fallback.
+    """
+    key = os.getenv("PROX_CREDENTIAL_ENCRYPTION_KEY", "").strip()
+    warning = None
+    source = "file"
+    if key:
+        try:
+            Fernet(key.encode())
+            source = "env"
+        except Exception:
+            warning = "PROX_CREDENTIAL_ENCRYPTION_KEY is not a valid Fernet key (expected a 44-char urlsafe-base64 key, e.g. from Fernet.generate_key()); using local key file instead"
+    try:
+        _fernet()
+        return {"ok": True, "source": source, "warning": warning}
+    except Exception as exc:
+        return {"ok": False, "source": "error", "warning": f"Account encryption unavailable: {type(exc).__name__}: {exc}"}
 
 def _load_verified_json_file() -> dict:
     try:

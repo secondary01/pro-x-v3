@@ -18,7 +18,9 @@ from core.helpers import _get_http_client
 from core.helpers import _save_accounts_backup_file
 from core.helpers import audit_event
 from core.models import FirebaseAccountRegistration
+from core.models import FirebaseAccountSyncItem
 from core.models import FirebaseAccountsSync
+from core.models import normalize_firebase_url
 from core.models import FirebaseDataUploadRequest
 from core.models import FirebaseProbeItem
 from core.models import FirebaseProbeRequest
@@ -38,15 +40,21 @@ router = APIRouter()
 
 
 @router.post('/api/firebase/accounts', dependencies=[Depends(require_dashboard_auth)])
-async def register_firebase_account(payload: FirebaseAccountRegistration):
-    host = payload.database_url.split('/')[2].lower()
-    encrypted = _fernet().encrypt(payload.auth_key.encode())
+async def register_firebase_account(payload: FirebaseAccountSyncItem):
+    normalized, host_or_reason = normalize_firebase_url(payload.database_url)
+    if not normalized:
+        raise HTTPException(422, f"Invalid Firebase URL: {host_or_reason}")
+    key = (payload.auth_key or '123').strip() or '123'
+    try:
+        encrypted = _fernet().encrypt(key.encode())
+    except Exception as exc:
+        raise HTTPException(503, f'Account encryption unavailable: {type(exc).__name__}. Check PROX_CREDENTIAL_ENCRYPTION_KEY (must be a valid Fernet key) or remove it to use the local key file.')
     from datetime import datetime, timezone
     with db_conn() as conn:
-        conn.execute('INSERT INTO firebase_accounts(host,database_url,encrypted_auth,updated_at) VALUES(?,?,?,?) ON CONFLICT(host) DO UPDATE SET database_url=excluded.database_url, encrypted_auth=excluded.encrypted_auth, updated_at=excluded.updated_at', (host, payload.database_url, encrypted, datetime.now(timezone.utc).isoformat()))
+        conn.execute('INSERT INTO firebase_accounts(host,database_url,encrypted_auth,updated_at) VALUES(?,?,?,?) ON CONFLICT(host) DO UPDATE SET database_url=excluded.database_url, encrypted_auth=excluded.encrypted_auth, updated_at=excluded.updated_at', (host_or_reason, normalized, encrypted, datetime.now(timezone.utc).isoformat()))
     _save_accounts_backup_file()
-    audit_event('firebase.register', host)
-    return {'ok': True, 'registered': True, 'host': host, 'worker': 'server-side'}
+    audit_event('firebase.register', host_or_reason)
+    return {'ok': True, 'registered': True, 'host': host_or_reason, 'worker': 'server-side'}
 
 @router.put('/api/firebase/accounts/sync', dependencies=[Depends(require_dashboard_auth)])
 async def sync_firebase_accounts(payload: FirebaseAccountsSync):
@@ -55,17 +63,32 @@ async def sync_firebase_accounts(payload: FirebaseAccountsSync):
     # accounts must not wipe the server's registered accounts (that is how
     # registered_accounts ended up at 0). Deletion happens only through the
     # explicit DELETE /api/firebase/accounts/{host} endpoint.
+    # Each item is normalized and validated INDIVIDUALLY: one malformed URL
+    # is skipped (and reported) instead of failing the whole sync — the old
+    # all-or-nothing model validation turned a single bad URL into a 422
+    # for every account, so nothing ever registered.
     from datetime import datetime, timezone
+    try:
+        fernet = _fernet()
+    except Exception as exc:
+        raise HTTPException(503, f'Account encryption unavailable: {type(exc).__name__}. Check PROX_CREDENTIAL_ENCRYPTION_KEY (must be a valid Fernet key) or remove it to use the local key file.')
     synced = set()
+    skipped = []
     with db_conn() as conn:
         for item in payload.accounts:
-            host = item.database_url.split('/')[2].lower()
-            encrypted = _fernet().encrypt(item.auth_key.encode())
-            conn.execute('INSERT INTO firebase_accounts(host,database_url,encrypted_auth,updated_at) VALUES(?,?,?,?) ON CONFLICT(host) DO UPDATE SET database_url=excluded.database_url, encrypted_auth=excluded.encrypted_auth, updated_at=excluded.updated_at', (host, item.database_url, encrypted, datetime.now(timezone.utc).isoformat()))
-            synced.add(host)
+            normalized, host_or_reason = normalize_firebase_url(item.database_url)
+            if not normalized:
+                skipped.append({'url': str(item.database_url or '')[:200], 'reason': host_or_reason})
+                continue
+            key = (item.auth_key or '123').strip() or '123'
+            encrypted = fernet.encrypt(key.encode())
+            conn.execute('INSERT INTO firebase_accounts(host,database_url,encrypted_auth,updated_at) VALUES(?,?,?,?) ON CONFLICT(host) DO UPDATE SET database_url=excluded.database_url, encrypted_auth=excluded.encrypted_auth, updated_at=excluded.updated_at', (host_or_reason, normalized, encrypted, datetime.now(timezone.utc).isoformat()))
+            synced.add(host_or_reason)
     _save_accounts_backup_file()
-    audit_event('firebase.sync', f'accounts={len(synced)} removed=0')
-    return {'ok': True, 'synced': len(synced), 'removed': 0}
+    audit_event('firebase.sync', f'accounts={len(synced)} removed=0 skipped={len(skipped)}')
+    if payload.accounts and not synced:
+        raise HTTPException(422, {'ok': False, 'synced': 0, 'removed': 0, 'skipped': skipped, 'detail': 'No valid Firebase URLs in request'})
+    return {'ok': True, 'synced': len(synced), 'removed': 0, 'skipped': skipped}
 
 @router.put('/api/firebase/favorites/sync', dependencies=[Depends(require_dashboard_auth)])
 async def sync_website_favorites(payload: WebsiteFavoritesSync):

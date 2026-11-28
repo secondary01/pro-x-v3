@@ -49,6 +49,27 @@
     } catch (e) {}
   }
 
+  /* Normalize a Firebase Realtime Database URL to "https://<host>".
+     THE shared normalizer — every caller that sends accounts to the
+     server (01 handleConnectAll, 04 sync, the Bulk modal via parseInputUrls
+     which does the same) must use this instead of raw localStorage values,
+     so one malformed URL can never poison a whole sync. Returns the
+     normalized URL or "" when the value is not a Firebase RTDB URL. */
+  function normalizeFirebaseUrl(raw) {
+    var u = String(raw || '').trim();
+    if (!u) return '';
+    if (!/^https?:\/\//i.test(u)) u = 'https://' + u;
+    if (/^http:\/\//i.test(u)) u = 'https://' + u.slice(7);
+    try {
+      var parsed = new URL(u);
+      var host = parsed.hostname.toLowerCase();
+      if (!/(?:firebaseio\.com|firebasedatabase\.app)$/i.test(host)) return '';
+      return 'https://' + host;
+    } catch (e) {
+      return '';
+    }
+  }
+
   /* Pick up ?key= from the URL once (no login wall): save it to
      localStorage so all token-gated calls work, then strip it from the
      address bar so the token does not linger in the URL. */
@@ -406,8 +427,32 @@
 
   /* PUT /api/firebase/accounts/sync {accounts:[{database_url, auth_key}]}
      — token. Falls back to POST /api/v1/accounts/bulk on a non-OK answer.
-     (Moved verbatim from 04-firebase-backend-sync.js.) */
+     (Moved verbatim from 04-firebase-backend-sync.js.)
+     Defence in depth: accounts are normalized here (shared normalizer)
+     before sending, so a malformed URL from any caller is dropped locally
+     instead of failing the whole sync server-side. If nothing valid
+     remains, a synthetic 422 response is returned so callers show the
+     real error instead of silently doing nothing. */
   async function syncFirebaseAccounts(accounts) {
+    var clean = [];
+    var seen = new Set();
+    if (Array.isArray(accounts)) {
+      for (var i = 0; i < accounts.length; i++) {
+        var x = accounts[i];
+        if (!x || !x.database_url) continue;
+        var normUrl = normalizeFirebaseUrl(x.database_url);
+        if (!normUrl || seen.has(normUrl)) continue;
+        seen.add(normUrl);
+        clean.push({ database_url: normUrl, auth_key: String(x.auth_key || '123').trim() || '123' });
+      }
+    }
+    if (clean.length === 0) {
+      var skipped = (Array.isArray(accounts) ? accounts : []).map(function (a) {
+        return { url: String((a && a.database_url) || '').slice(0, 200), reason: 'not a valid Firebase Realtime Database URL' };
+      });
+      return { ok: false, status: 422, json: async function () { return { ok: false, synced: 0, skipped: skipped }; } };
+    }
+    var accounts = clean;
     var headers = jsonHeaders({ Accept: 'application/json' });
     var token = getToken();
     if (token) headers.Authorization = 'Bearer ' + token;
@@ -615,6 +660,7 @@
     promptDashboardToken: promptDashboardToken,
     proxToast: proxToast,
     authHeaders: authHeaders,
+    normalizeFirebaseUrl: normalizeFirebaseUrl,
     /* generic */
     api: api,
     apiCandidates: apiCandidates,

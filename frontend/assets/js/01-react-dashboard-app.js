@@ -17654,6 +17654,24 @@ async function al(_message) { return false; }
             }, handleConnectAll = async (accs) => {
                 if (!accs || accs.length === 0) return;
                 var __toast = (window.__proxApi && window.__proxApi.proxToast) || null;
+                /* Normalize first (shared normalizer from 00): raw
+                   localStorage values must never reach the server — one
+                   malformed URL used to fail the whole sync. Drop invalid
+                   ones and refuse to open an empty merged view. */
+                var __norm = window.__proxApi && window.__proxApi.normalizeFirebaseUrl;
+                var __cleanAccs = [], __seenUrls = {};
+                accs.forEach(function (a) {
+                    if (!a || !a.url) return;
+                    var __u = __norm ? __norm(a.url) : String(a.url || '').trim();
+                    if (!__u || __seenUrls[__u]) return;
+                    __seenUrls[__u] = 1;
+                    __cleanAccs.push({ url: __u, key: String(a.key || '123').trim() || '123', id: a.id, date: a.date });
+                });
+                if (__cleanAccs.length === 0) {
+                    if (__toast) __toast('Connect All failed — no valid Firebase URLs in your saved accounts.', false);
+                    return;
+                }
+                accs = __cleanAccs;
                 var __synced = 0, __syncError = '';
                 try {
                     var __resp = await window.__proxApi.syncFirebaseAccounts(accs.map(function (a) { return { database_url: a.url, auth_key: a.key || '123' }; }));

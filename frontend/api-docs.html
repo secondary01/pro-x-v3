@@ -1078,6 +1078,7 @@
         $('local-acc-count').textContent = Array.isArray(localAccs) ? localAccs.length : 0;
 
         let syncOk = true;
+        let syncStatus = 0;
         if (Array.isArray(localAccs) && localAccs.length > 0) {
           const token = localStorage.getItem('prox_dashboard_token') || '123';
           const clean = [];
@@ -1107,12 +1108,16 @@
                 });
               }
               if (!resp.ok) {
+                // Bulk fallback: /api/v1/accounts/bulk needs {urls, auth_key}
+                // (the old {accounts:[{url,key}]} shape was rejected 422)
+                // and the same Bearer token — without it this 401s.
                 resp = await fetch('/api/v1/accounts/bulk', {
                   method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({ accounts: clean.map(c => ({ url: c.database_url, key: c.auth_key })) })
+                  headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+                  body: JSON.stringify({ urls: clean.map(c => c.database_url), auth_key: clean[0].auth_key || '123' })
                 });
               }
+              syncStatus = resp.status;
               syncOk = resp.ok;
             } catch {
               syncOk = false;
@@ -1157,7 +1162,7 @@
             $('quick-connect-panel').style.display = 'block';
             showToast('Browser me koi saved account nahi mila — neeche URL paste karo ✓');
           } else {
-            showToast(syncOk ? 'Synced browser Firebase accounts to API server ✓' : 'Sync failed — check Firebase URL format');
+            showToast(syncOk ? 'Synced browser Firebase accounts to API server ✓' : ('Sync failed (HTTP ' + (syncStatus || '?') + ') — ' + (syncStatus === 422 ? 'check Firebase URL format' : syncStatus === 401 ? 'open the site once with ?key=<your dashboard token>, then retry' : 'server error, please retry')));
           }
         }
       };

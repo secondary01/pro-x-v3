@@ -15,6 +15,18 @@ except ImportError:
     def field_validator(*fields, **kwargs):
         return _pyd_validator(*fields, allow_reuse=True)
 
+try:
+    from pydantic import model_validator
+except ImportError:
+    # Pydantic v1 fallback: a no-op decorator (mode='before' coercion is
+    # v2-only; on v1 the item must already be a plain dict).
+    def model_validator(*args, **kwargs):
+        def _deco(fn):
+            return fn
+        if args and callable(args[0]):
+            return args[0]
+        return _deco
+
 
 
 class CheckRequest(BaseModel):
@@ -57,26 +69,66 @@ class NexCheckAllRequest(BaseModel):
 class ExtraCheckerKeysRequest(BaseModel):
     keys: list[str] = Field(default_factory=list)
 
+def normalize_firebase_url(raw):
+    """Normalize a Firebase Realtime Database URL to ``https://<host>``.
+
+    Accepts schemeless hosts, http://, trailing paths, ``.json`` suffixes
+    and trailing slashes. Returns ``(normalized_url, host)`` on success or
+    ``(None, reason)`` when the value is not a Firebase RTDB URL. Never
+    raises — callers decide per item whether to skip or reject.
+    """
+    value = str(raw or '').strip().rstrip('/')
+    if not value:
+        return None, 'empty URL'
+    if not value.startswith(('https://', 'http://')):
+        value = 'https://' + value
+    if value.startswith('http://'):
+        value = 'https://' + value[7:]
+    parts = value.split('/')
+    host = parts[2].split(':')[0].lower() if len(parts) > 2 else ''
+    if not host:
+        return None, 'no host in URL'
+    if not re.search(r'(?:firebaseio\.com|firebasedatabase\.app)$', host, re.I):
+        return None, 'host is not a Firebase Realtime Database host'
+    return f'https://{host}', host
+
+
 class FirebaseAccountRegistration(BaseModel):
     database_url: str = Field(min_length=8, max_length=220)
     auth_key: str = Field(min_length=1, max_length=4096)
 
-    @field_validator("database_url")
+    @field_validator('database_url')
     @classmethod
     def validate_database_url(cls, value):
-        value = value.strip().rstrip("/")
-        if not value.startswith(("https://", "http://")):
-            value = "https://" + value
-        if value.startswith("http://"):
-            value = "https://" + value[7:]
-        parts = value.split("/")
-        host = parts[2].split(":")[0].lower() if len(parts) > 2 else ""
-        if not host or not re.search(r"(?:firebaseio\.com|firebasedatabase\.app)$", host, re.I):
-            raise ValueError("Enter a valid HTTPS Firebase Realtime Database URL")
-        return f"https://{host}"
+        normalized, host_or_reason = normalize_firebase_url(value)
+        if not normalized:
+            raise ValueError(f'Enter a valid HTTPS Firebase Realtime Database URL ({host_or_reason})')
+        return normalized
+
+
+class FirebaseAccountSyncItem(BaseModel):
+    """One account inside a sync request. Deliberately NOT validated here:
+    the sync endpoint validates each item individually so one bad URL can
+    be skipped (and reported) instead of failing the whole sync. Empty
+    strings are allowed through so the handler can report them as skipped
+    rather than 422ing the entire request."""
+    database_url: str = Field(default='', max_length=260)
+    auth_key: str = Field(default='123', max_length=4096)
+
+    @model_validator(mode='before')
+    @classmethod
+    def _coerce_registration(cls, data):
+        # Accept a FirebaseAccountRegistration (or any object with the same
+        # attributes, e.g. from the Telegram bot / ops tests) as an item.
+        if isinstance(data, FirebaseAccountRegistration):
+            return {'database_url': data.database_url, 'auth_key': data.auth_key}
+        if not isinstance(data, dict) and hasattr(data, 'database_url'):
+            return {'database_url': getattr(data, 'database_url', ''), 'auth_key': getattr(data, 'auth_key', '123')}
+        return data
+
 
 class FirebaseAccountsSync(BaseModel):
-    accounts: list[FirebaseAccountRegistration] = Field(default_factory=list)
+    accounts: list[FirebaseAccountSyncItem] = Field(default_factory=list)
 
 class WebsiteFavoritesSync(BaseModel):
     device_ids: list[str] = Field(default_factory=list)
