@@ -92,14 +92,23 @@ async def require_dashboard_auth(request: Request, authorization: str | None = H
     expected = os.getenv("DASHBOARD_TOKEN", "").strip()
     viewer = os.getenv("VIEWER_TOKEN", "").strip()
     if not expected:
-        return True
+        # Never open by default: without a token the protected routes are
+        # unavailable until DASHBOARD_TOKEN is set on the server.
+        raise HTTPException(503, "Dashboard token is not configured on the server. Set DASHBOARD_TOKEN and redeploy.")
     supplied = ""
+    supplied_via_query = False
     if authorization and authorization.lower().startswith("bearer "):
         supplied = authorization[7:].strip()
     elif x_api_key:
         supplied = x_api_key.strip()
     elif request.query_params.get("key"):
+        # ?key= is kept only for GET requests (exports, SSE/EventSource
+        # cannot send headers). Writes must use a Bearer / X-Api-Key header,
+        # so the token never travels in a URL for state-changing calls.
+        if request.method.upper() not in ("GET", "HEAD", "OPTIONS"):
+            raise HTTPException(401, "Unauthorized: use a Bearer or X-Api-Key header for this request")
         supplied = str(request.query_params.get("key") or "").strip()
+        supplied_via_query = True
     if supplied and secrets.compare_digest(supplied, expected):
         return True
     if viewer and supplied and secrets.compare_digest(supplied, viewer):
@@ -6383,7 +6392,7 @@ async def pwa_manifest():
     p = Path(FRONTEND_DIR) / "manifest.json"
     if p.is_file():
         return FileResponse(str(p), media_type="application/manifest+json")
-    return {"name": "PRO X AdvancedPanel", "short_name": "PRO X", "start_url": "/v3", "display": "standalone"}
+    return {"name": "PRO X AdvancedPanel", "short_name": "PRO X", "start_url": "/", "display": "standalone"}
 
 
 class WebhookCreateRequest(BaseModel):
