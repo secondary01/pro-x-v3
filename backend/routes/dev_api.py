@@ -31,9 +31,9 @@ from fastapi import APIRouter
 router = APIRouter()
 
 
-@router.get('/api')
-@router.get('/api/')
-@router.get('/api/docs')
+@router.get('/api', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/docs', dependencies=[Depends(require_dashboard_auth)])
 async def api_developer_portal(request: Request, format: str=''):
     accept = (request.headers.get('accept') or '').lower()
     if format.strip().lower() == 'json' or ('application/json' in accept and 'text/html' not in accept):
@@ -233,7 +233,7 @@ async def api_bulk_connect_firebase_urls(payload: BulkUrlsConnectRequest):
     audit_event('firebase.bulk_api', f'saved={len(saved_hosts)}')
     return {'ok': True, 'saved_count': len(saved_hosts), 'default_key_used': key_str == '123', 'accounts': saved_hosts}
 
-@router.get('/api/docs/download')
+@router.get('/api/docs/download', dependencies=[Depends(require_dashboard_auth)])
 async def download_api_documentation(request: Request, format: str='md'):
     base_url = _dev_resolve_base_url(request)
     fmt = (format or 'md').strip().lower()

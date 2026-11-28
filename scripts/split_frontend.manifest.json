@@ -1,0 +1,89 @@
+{
+  "original_file": "frontend/dashboard.html",
+  "original_bytes": 1452255,
+  "original_sha256": "d3076aaac46fc97408a08113ad720d2b9f594f6a93f2fac31892e28c6800a0a0",
+  "shell_bytes": 5512,
+  "shell_sha256": "e2c8914ba24bb09bb8d6c162e040798620145435111f2a5d7d745ecbc7f7cc9d",
+  "blocks": [
+    {
+      "kind": "style",
+      "asset": "assets/css/01-tailwind-core.css",
+      "ref": "<link rel=\"stylesheet\" href=\"/frontend/assets/css/01-tailwind-core.css\">",
+      "open_tag": "<style>",
+      "bytes": 187926,
+      "sha256": "e139ecc0a286aafdade2ccf3190b6026fdeda0f838954338328046db5c56ead8"
+    },
+    {
+      "kind": "style",
+      "asset": "assets/css/02-checker-panel.css",
+      "ref": "<link rel=\"stylesheet\" href=\"/frontend/assets/css/02-checker-panel.css\">",
+      "open_tag": "<style>",
+      "bytes": 17200,
+      "sha256": "3b34c5e0647c108cb2808f335d9d7732fe2e44ca844ba297f2de33343137e66d"
+    },
+    {
+      "kind": "style",
+      "asset": "assets/css/03-modals-and-filters.css",
+      "ref": "<link rel=\"stylesheet\" href=\"/frontend/assets/css/03-modals-and-filters.css\">",
+      "open_tag": "<style>",
+      "bytes": 13244,
+      "sha256": "d66d8b0cb189157d57b4041e889c49b3d4fa162138821acdae014b2083c1e192"
+    },
+    {
+      "kind": "script",
+      "asset": "assets/js/00-api-client.js",
+      "ref": "<script src=\"/frontend/assets/js/00-api-client.js\"></script>",
+      "open_tag": "<script>",
+      "bytes": 25037,
+      "sha256": "70ea81d61a48d8322d87e1db3c9785cb312c9e1feb2f9f29bd1816d18106022d"
+    },
+    {
+      "kind": "script",
+      "asset": "assets/js/01-react-dashboard-app.js",
+      "ref": "<script type=\"module\" src=\"/frontend/assets/js/01-react-dashboard-app.js\"></script>",
+      "open_tag": "<script type=\"module\">",
+      "bytes": 953873,
+      "sha256": "00748be93b79771cde2a36c4777b876d42e5054a2c502d5bf9c690f20280128f"
+    },
+    {
+      "kind": "script",
+      "asset": "assets/js/02-checker-engine.js",
+      "ref": "<script src=\"/frontend/assets/js/02-checker-engine.js\"></script>",
+      "open_tag": "<script>",
+      "bytes": 40515,
+      "sha256": "c51bf98b7315220f36885da0dc30edd93d4d7f09bb53d1b4eb557a0bd48a8783"
+    },
+    {
+      "kind": "script",
+      "asset": "assets/js/03-sms-numbers-ping-modal.js",
+      "ref": "<script src=\"/frontend/assets/js/03-sms-numbers-ping-modal.js\"></script>",
+      "open_tag": "<script>",
+      "bytes": 71718,
+      "sha256": "26983dc7ea8dbd65c56ca791c342dfaddcd9fe6ebc55b20c0a332305e873e2c9"
+    },
+    {
+      "kind": "script",
+      "asset": "assets/js/04-firebase-backend-sync.js",
+      "ref": "<script src=\"/frontend/assets/js/04-firebase-backend-sync.js\"></script>",
+      "open_tag": "<script>",
+      "bytes": 2314,
+      "sha256": "9c81ae181a351b10aca3432a35cfded75e847bfe2b6a8c5702a5831f6ac6d84d"
+    },
+    {
+      "kind": "script",
+      "asset": "assets/js/05-hlr-telecom-offline.js",
+      "ref": "<script src=\"/frontend/assets/js/05-hlr-telecom-offline.js\"></script>",
+      "open_tag": "<script>",
+      "bytes": 114621,
+      "sha256": "909524e086418cba7a3672f85b5d6a18d24c473ba86a361f56ae3d4ebfd6ed5c"
+    },
+    {
+      "kind": "script",
+      "asset": "assets/js/06-power-layer.js",
+      "ref": "<script src=\"/frontend/assets/js/06-power-layer.js\"></script>",
+      "open_tag": "<script>",
+      "bytes": 20818,
+      "sha256": "2f667659599aa78758cc2495e6a9bee89f593083b6b1083fb5463795809fe13d"
+    }
+  ]
+}

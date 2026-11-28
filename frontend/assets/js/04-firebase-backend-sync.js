@@ -1,3 +1,4 @@
+
 /* Sync the website's saved Firebase accounts to the server-side worker & Developer API.
    Automatically syncs without blocking prompts so /api/all-numbers and /api/all-sms always work.
    All server calls go through window.__proxApi (00-api-client.js); this file only

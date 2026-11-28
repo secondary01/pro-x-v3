@@ -1,3 +1,4 @@
+
 #checker-launch{display:none;position:fixed;top:12px;right:14px;z-index:2147483000;border:1px solid #7f1d1d;background:linear-gradient(135deg,#dc2626,#c2410c);color:#fff;padding:10px 17px;border-radius:12px;font:600 13px Inter, sans-serif;box-shadow:0 8px 24px #0008;cursor:pointer}
 #checker-overlay{position:fixed;inset:0;z-index:2147483001;background:#000a;display:none;align-items:center;justify-content:center;padding:18px;font-family:Inter, sans-serif;color:#eee}
 #checker-panel{width:min(740px,100%);max-height:96vh;overflow:auto;background:#0d0e12;border:1px solid #24252c;border-radius:22px;padding:22px 20px;box-shadow:0 20px 60px #000b}

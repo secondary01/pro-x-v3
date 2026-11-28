@@ -1,3 +1,4 @@
+
 .animate-glint, .animate-glint * { display:none !important; animation:none !important; }
   #prox-telegram-dock { display:none !important; }
   .prox-sms-header-row { display:flex !important; flex-wrap:wrap !important; align-items:center !important; justify-content:space-between !important; gap:10px !important; margin:0 0 12px !important; }

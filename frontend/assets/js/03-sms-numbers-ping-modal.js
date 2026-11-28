@@ -1,3 +1,4 @@
+
 (()=>{
 // All server communication lives in window.__proxApi (00-api-client.js).
 // The helpers below are thin delegates so existing call sites are unchanged.
