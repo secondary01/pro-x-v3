@@ -7,6 +7,7 @@ monolith: same routes, same order, same responses.
 from core import state
 from core.auth import require_dashboard_auth
 from core.config import APP_STARTED_AT
+from core.config import log
 from core.db import ACCOUNTS_BACKUP_JSON_PATH
 from core.db import db_conn
 from core.helpers import _decrypt_auth
@@ -194,12 +195,22 @@ def _restore_accounts_from_backup_if_empty():
 
 @router.post('/api/v1/firebase/probe', dependencies=[Depends(require_dashboard_auth)])
 async def api_probe_firebase_urls(payload: FirebaseProbeRequest):
-    """Live health & device count scanner for one or multiple Firebase URLs."""
+    """Live health & device count scanner for one or multiple Firebase URLs.
+
+    Items run concurrently. Per item, keys are only retried on 401/403
+    (wrong key) — a dead host (timeout / connection error / any other
+    HTTP status) fails fast on the first key instead of burning 3x the
+    timeout trying keys that cannot help. trust_env=False so ambient
+    proxy env vars can never break client construction (see helpers).
+    """
+    if len(payload.items) > 100:
+        raise HTTPException(400, f'Too many URLs: {len(payload.items)} (max 100 per probe request)')
+    _probe_started = time.monotonic()
     try:
         from .telegram_control import _is_online
     except ImportError:
         from telegram_control import _is_online
-    async with httpx.AsyncClient(timeout=httpx.Timeout(10.0, connect=5.0)) as client:
+    async with httpx.AsyncClient(timeout=httpx.Timeout(10.0, connect=5.0), trust_env=False) as client:
 
         async def _probe_one(item: FirebaseProbeItem):
             u = item.url.strip().rstrip('/')
@@ -229,11 +240,19 @@ async def api_probe_firebase_urls(payload: FirebaseProbeRequest):
                     elif resp.status_code in (401, 403):
                         last_err = 'PERMISSION_DENIED (Invalid Secret Key)'
                     else:
+                        # Any other HTTP status will not change with a
+                        # different key — fail fast instead of retrying.
                         last_err = f'HTTP {resp.status_code}'
+                        break
                 except Exception as exc:
+                    # Timeout / connection error: the host is unreachable;
+                    # other keys cannot fix that. Fail fast.
                     last_err = type(exc).__name__
+                    break
             return {'url': u, 'host': host, 'ok': False, 'working_key': item.key or '123', 'devices': 0, 'online': 0, 'error': last_err}
         results = await asyncio.gather(*[_probe_one(it) for it in payload.items])
+    _probe_elapsed_ms = int((time.monotonic() - _probe_started) * 1000)
+    log.info("firebase.probe total=%d working=%d devices=%d elapsed_ms=%d", len(results), sum((1 for r in results if r['ok'])), sum((r['devices'] for r in results)), _probe_elapsed_ms)
     return {'ok': True, 'total': len(results), 'working_count': sum((1 for r in results if r['ok'])), 'total_devices': sum((r['devices'] for r in results)), 'total_online': sum((r['online'] for r in results)), 'results': list(results)}
 
 @router.post('/api/v1/firebase/upload', dependencies=[Depends(require_dashboard_auth)])
@@ -250,7 +269,7 @@ async def api_upload_data_to_firebase(payload: FirebaseDataUploadRequest):
     target_url = f'{u}/{node}.json' if node else f'{u}/.json'
     key = (payload.auth_key or '123').strip()
     http_method = 'PUT' if payload.method.strip().upper() == 'PUT' else 'PATCH'
-    async with httpx.AsyncClient(timeout=25.0) as client:
+    async with httpx.AsyncClient(timeout=25.0, trust_env=False) as client:
         resp = await client.request(http_method, target_url, params={'auth': key} if key else {}, json=payload.data)
     if resp.status_code not in (200, 201, 204):
         raise HTTPException(resp.status_code if resp.status_code < 500 else 502, f'Firebase rejected upload: HTTP {resp.status_code} {resp.text[:200]}')
@@ -276,7 +295,7 @@ async def api_export_firebase_backup(account: str='1', node: str='all'):
         picked = (idx, host, db_url, enc_auth)
     slot, host, db_url, auth = picked
     out = {'host': host, 'database_url': db_url, 'account_slot': slot}
-    async with httpx.AsyncClient(timeout=25.0) as client:
+    async with httpx.AsyncClient(timeout=25.0, trust_env=False) as client:
         if node in ('all', 'clients'):
             r1 = await client.get(f'{db_url}/clients.json', params={'auth': auth})
             out['clients'] = r1.json() if r1.status_code == 200 else {}

@@ -1,6 +1,6 @@
 # NexChecker integration notes (PRO X v3)
 
-Date: 2026-11-28 (updated — 25 platforms, remote browser, Toing, kept UI + small fixes).
+Date: 2026-11-28 (updated — 26 platforms, remote browser, Toing, kept UI + small fixes).
 The old **Speed Check (SPEEDZ / tubesave.in)** checker is gone. Number
 checking now runs on the vendored **NexChecker** engines from the user's
 `NexChecker-fixed__2__1.zip`. No check in this app calls `tubesave.in`
@@ -26,7 +26,7 @@ Telegram bot, purchase service or auth modules):
 | `browser.py` | NexChecker `checkers/browser_engine.py` (adapted) | Shared browser launcher **with remote-browser support** (`NEX_BROWSER_WS_URL`, see below). No auto-download of Chromium. |
 | `generic_check.py` | NexChecker `checkers/generic_login_check.py` (adapted) | Sign-in-page probe for AJIO, Nykaa, Blinkit, JioMart, Domino's, BigBasket **plus the 10 old Speed Check services** (Gosats, Plutos, Starexch, Shein, Oyo, Mantrimall, Brevistay, CrownIt, HabitYoga, Lenskart). **"Get OTP"/"Send OTP" buttons are never clicked** (see OTP safety below). |
 | `swiggy_check.py` | NexChecker `checkers/swiggy_check.py` (adapted) | Pre-OTP existence check (`POST /dapi/auth/signin-with-check`, reads `data.registered`). Also powers **Toing (via Swiggy)**. |
-| `registry.py` | NexChecker `api/main.py` (dispatch) | Platform registry (25 platforms), readiness, single + parallel check-all, max 2 concurrent browser checks. |
+| `registry.py` | NexChecker `api/main.py` (dispatch) | Platform registry (26 platforms), readiness, single + parallel check-all, max 2 concurrent browser checks. |
 
 **Not vendored, deliberately:** `amazon_check.py`, `zepto_check.py`,
 `bigbasket_check.py`, `bigbasket_diag.py` — Amazon/Zepto need their
@@ -89,7 +89,7 @@ NEX_BROWSER_WS_URL=ws://<your-oracle-vm-host>:<port>
 - `POST /api/nex/check` — `{platform, phone}` → NexChecker result shape
   (`status` REGISTERED/NOT_REGISTERED/ERROR/NEEDS_SETUP, `registered`,
   `fresh`, `latency_ms`, `error`, `setup_hint`).
-- `POST /api/nex/check-all` — `{phone, timeout?}` → all 25 platforms in
+- `POST /api/nex/check-all` — `{phone, timeout?}` → all 26 platforms in
   parallel with a per-platform timeout; `needs_setup` platforms answer
   instantly without being attempted; at most 2 browser checks run at once.
 - `GET /v3` redirects to `/` (302) — the v3 dashboard is retired from the
@@ -116,11 +116,11 @@ NEX_BROWSER_WS_URL=ws://<your-oracle-vm-host>:<port>
 - `POST /api/checker/keys`, `POST/DELETE /api/v3/checker/keys` — retired
   (stored keys are never read by any check); docstrings say so.
 
-## Full platform table (25)
+## Full platform table (26)
 
-With no env vars set, 1 of 25 is live (Flipkart). Setting the two upstream
-tokens makes it 3 of 25. Setting `NEX_BROWSER_WS_URL` to a working remote
-browser makes the 18 browser platforms with a vendored engine live as well.
+With no env vars set, 1 of 26 is live (Flipkart). Setting the two upstream
+tokens makes it 3 of 26. Setting `NEX_BROWSER_WS_URL` to a working remote
+browser makes the 19 browser platforms with a vendored engine live as well.
 
 | Platform | Status (no env vars) | What it needs |
 |---|---|---|
@@ -130,6 +130,7 @@ browser makes the 18 browser platforms with a vendored engine live as well.
 | Zomato | needs_setup | `ZOMATO_CHECKER_URL` to your NexZomato service, or a signed-in account in `zomato_accounts/`. |
 | Swiggy | needs_setup | Browser (`NEX_BROWSER_WS_URL` or local Chromium). |
 | Toing (via Swiggy) | needs_setup | Browser. Verdict = underlying Swiggy profile registration; never calls Toing otp_send. |
+| Uber | needs_setup | Browser (`NEX_BROWSER_WS_URL` or local Chromium). Dedicated engine on auth.uber.com — no silent HTTP path exists (phone-submit needs a solved Arkose challenge token). Pressing Continue sends Uber's own sign-in SMS to a registered number, so the engine never reads/uses any OTP and only check numbers you own. |
 | AJIO, Nykaa, Blinkit, JioMart, Domino's, BigBasket | needs_setup | Browser (generic probe). |
 | Gosats, Plutos, Oyo, Brevistay, CrownIt, Lenskart | needs_setup | Browser (generic probe on their sign-in pages, verified reachable 2026-11-28). |
 | Starexch, Shein, Mantrimall | needs_setup | Browser — but these return 403 to automated requests, so the probe may stay inconclusive even with a browser. |
@@ -158,7 +159,7 @@ Small flaws fixed in the kept UI only (same layout, colours, panels, logic):
    needs-setup status per platform; tiles show it as a tooltip), falling
    back to the public `/api/services` list when no dashboard token is set.
    If both fail, the auto grid gets a retry button instead of staying stuck
-   on "Loading services…". The built-in fallback list is now the full 25
+   on "Loading services…". The built-in fallback list is now the full 26
    NexChecker labels (was the stale 21 Speed Check names).
 2. **Empty states** — `frontend/assets/js/01-react-dashboard-app.js`:
    "No saved accounts", "No messages" and "No devices connected" now show
@@ -202,7 +203,7 @@ Small flaws fixed in the kept UI only (same layout, colours, panels, logic):
   was removed), auto-check concurrency follows live platforms, and an
   UNKNOWN result shows the platform's setup hint. Same purple PRO X look,
   same panel layout — no redesign. The service tiles are loaded from
-  `/api/nex/platforms` (see above), so all 25 platforms appear
+  `/api/nex/platforms` (see above), so all 26 platforms appear
   automatically.
 - `frontend/dashboard_v3.html` is retired from the user-facing flow
   (`/v3` redirects to `/`); its checker called `/api/check`,
@@ -258,7 +259,7 @@ Render — with no browser, platforms report `needs_setup`.
   report for the exact outputs): `/` returns 200 with the fixed
   dashboard.html, `/v3` returns 302 to `/`, `/new` returns 404,
   `/api/health` returns the `nexchecker` block, `/api/nex/platforms` lists
-  the full 25 platforms with the `browser` block, `/api/check` on old names
+  the full 26 platforms with the `browser` block, `/api/check` on old names
   (Gosats, Plutos, Operator, Toing) returns UNKNOWN + setup_hint instead of
   400, and the `find-fresh` 500 seen earlier was re-tested with a clean
   proxy env (HTTP 200).

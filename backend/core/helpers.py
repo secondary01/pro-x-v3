@@ -8,8 +8,13 @@ monolith: same routes, same order, same responses.
 from core import state
 from collections import defaultdict, deque
 from core.config import API_KEYS
+from core.config import BULK_CHECK_CONCURRENCY
+from core.config import BULK_CHECK_MAX_NUMBERS
+from core.config import BULK_CHECK_TIMEOUT_SECONDS
 from core.config import CHECKER_JSON_PATH
 from core.config import EXTRA_KEYS_JSON_PATH
+from core.config import FLEET_ACCOUNT_TIMEOUT_SECONDS
+from core.config import FLEET_CACHE_TTL_SECONDS
 from core.config import OTP_PATTERNS
 from core.config import log
 from core.db import ACCOUNTS_BACKUP_JSON_PATH
@@ -194,7 +199,7 @@ def _nex_platform_summary() -> dict:
     except Exception as exc:
         return {"active": 0, "total": 0, "platforms": [], "error": str(exc)}
 
-async def _check_number_nex(payload):
+async def _check_number_nex(payload, timeout: float = 30.0):
     """Single check via the vendored NexChecker engines.
 
     Same request/response shape as the old Speed Check handler
@@ -204,7 +209,8 @@ async def _check_number_nex(payload):
     UI listed now resolves to a NexChecker platform (see registry
     SERVICE_ALIASES) — a 400 only happens for a genuinely unknown name.
     Platforms that need setup answer UNKNOWN with a setup_hint instead of
-    a fake verdict.
+    a fake verdict. `timeout` bounds one engine run so a hung browser
+    platform can never stall a bulk scan (the engine answers TIMEOUT).
     """
     if not _NEX_AVAILABLE:
         raise HTTPException(503, "NexChecker engines failed to import on this server")
@@ -212,7 +218,7 @@ async def _check_number_nex(payload):
     if platform is None:
         supported = ", ".join(p["label"] for p in _nex_list_platforms()["platforms"])
         raise HTTPException(400, f"Unknown checker platform '{payload.service}'. Supported: {supported}")
-    result = await _nex_execute_check(platform, payload.number)
+    result = await _nex_execute_check(platform, payload.number, timeout=timeout)
     status = str(result.get("status", "UNKNOWN")).upper()
     if status == "REGISTERED" or result.get("registered") is True:
         verdict, is_registered, in_database = "ACTIVE", True, True
@@ -407,16 +413,29 @@ def _dev_resolve_base_url(request: Request) -> str:
 
 def _get_http_client() -> httpx.AsyncClient:
     if state._SHARED_HTTP_CLIENT is None or state._SHARED_HTTP_CLIENT.is_closed:
-        state._SHARED_HTTP_CLIENT = httpx.AsyncClient(timeout=httpx.Timeout(4.0, connect=2.0), limits=httpx.Limits(max_connections=160, max_keepalive_connections=64, keepalive_expiry=30.0))
+        # trust_env=False: httpx reads HTTP(S)_PROXY / NO_PROXY from the
+        # environment when building a client, and a NO_PROXY entry such as
+        # "[::1]" makes construction raise httpx.InvalidURL — which 500d
+        # every fleet/Telegram endpoint and killed the worker poll. PRO X
+        # needs no egress proxy (Render has direct internet), so never let
+        # ambient proxy env vars break client construction or route calls.
+        state._SHARED_HTTP_CLIENT = httpx.AsyncClient(timeout=httpx.Timeout(4.0, connect=2.0), limits=httpx.Limits(max_connections=160, max_keepalive_connections=64, keepalive_expiry=30.0), trust_env=False)
     return state._SHARED_HTTP_CLIENT
 
 def _cb_is_open(host: str) -> bool:
     st = state._HOST_CIRCUIT_BREAKER.get(host)
     if not st:
         return False
-    if time.monotonic() < st.get('until', 0.0):
+    until = st.get('until', 0.0)
+    if until and time.monotonic() < until:
         return True
-    state._HOST_CIRCUIT_BREAKER.pop(host, None)
+    if until:
+        # Cooldown expired: drop the entry so the host gets a fresh chance.
+        state._HOST_CIRCUIT_BREAKER.pop(host, None)
+    # NOTE: when no cooldown is set yet (until == 0, still counting
+    # failures) the entry MUST be kept — the old code popped it here,
+    # which reset the fail count on every check and meant the breaker
+    # could never trip.
     return False
 
 def _cb_record_fail(host: str):
@@ -496,18 +515,36 @@ async def _warm_delta_bg():
 _FLEET_CACHE_LOCK = asyncio.Lock()
 
 async def _fetch_fleet_snapshot(account_filter: str='all', per_device_limit: int=100, force_refresh: bool=False, adhoc_firebase_url: str='', adhoc_firebase_key: str='123') -> dict:
+    """Fleet snapshot with a single-flight cache.
+
+    The dashboard fires many snapshot endpoints at once (all-numbers,
+    all-sms, devices, latest-otp, ...). Before this change each of them
+    triggered its own full multi-account Firebase fetch — the 3.5s cache
+    did not help because the lock only guarded the cache *check*, not the
+    fetch itself. Now one in-flight fetch is shared by all concurrent
+    callers (single-flight) and the result is cached for
+    FLEET_CACHE_TTL_SECONDS (15s). Filtered / adhoc fetches bypass the
+    cache entirely, exactly as before.
+    """
+    cacheable = (not adhoc_firebase_url) and (account_filter in ('all', '', '*')) and (per_device_limit <= 100)
+    if not cacheable:
+        return await _fetch_fleet_snapshot_uncached(account_filter, per_device_limit, force_refresh, adhoc_firebase_url, adhoc_firebase_key)
+    async with _FLEET_CACHE_LOCK:
+        if (not force_refresh) and state._FLEET_CACHE['data'] is not None and (time.monotonic() - state._FLEET_CACHE['ts'] < FLEET_CACHE_TTL_SECONDS):
+            return state._FLEET_CACHE['data']
+        snap = await _fetch_fleet_snapshot_uncached(account_filter, per_device_limit, force_refresh, adhoc_firebase_url, adhoc_firebase_key)
+        state._FLEET_CACHE['ts'] = time.monotonic()
+        state._FLEET_CACHE['data'] = snap
+        _ingest_snapshot_to_delta(snap)
+        return snap
+
+
+async def _fetch_fleet_snapshot_uncached(account_filter: str='all', per_device_limit: int=100, force_refresh: bool=False, adhoc_firebase_url: str='', adhoc_firebase_key: str='123') -> dict:
     try:
         from .telegram_control import DEVICE_NODES, _device_name, _device_phone, _is_online
     except ImportError:
         from telegram_control import DEVICE_NODES, _device_name, _device_phone, _is_online
-    now_mono = time.monotonic()
-    can_use_cache = not force_refresh and (not adhoc_firebase_url) and (account_filter in ('all', '', '*')) and (per_device_limit <= 100)
-    if can_use_cache and state._FLEET_CACHE['data'] is not None and (now_mono - state._FLEET_CACHE['ts'] < 3.5):
-        return state._FLEET_CACHE['data']
-    if can_use_cache:
-        async with _FLEET_CACHE_LOCK:
-            if state._FLEET_CACHE['data'] is not None and time.monotonic() - state._FLEET_CACHE['ts'] < 3.5:
-                return state._FLEET_CACHE['data']
+    _snapshot_started = time.monotonic()
     with db_conn() as conn:
         rows = conn.execute('SELECT host, database_url, encrypted_auth FROM firebase_accounts ORDER BY rowid ASC').fetchall()
         aliases = {r[0]: r[1] for r in conn.execute('SELECT device_key, alias FROM device_aliases').fetchall()}
@@ -631,21 +668,44 @@ async def _fetch_fleet_snapshot(account_filter: str='all', per_device_limit: int
 
         async def _fetch_single_account_bounded(acc: dict):
             host = acc['host']
+            _t0 = time.monotonic()
             if _cb_is_open(host):
-                return (acc['slot'], host, acc['url'], {}, {})
+                return (acc['slot'], host, acc['url'], {}, {}, 'circuit-breaker open (recent failures)', 0)
             async with _fleet_sem:
                 try:
-                    res = await asyncio.wait_for(_fetch_single_account(acc), timeout=4.5)
+                    res = await asyncio.wait_for(_fetch_single_account(acc), timeout=FLEET_ACCOUNT_TIMEOUT_SECONDS)
                     _cb_record_ok(host)
-                    return res
-                except Exception:
+                    return (*res, '', int((time.monotonic() - _t0) * 1000))
+                except asyncio.TimeoutError:
                     _cb_record_fail(host)
-                    return (acc['slot'], host, acc['url'], {}, {})
+                    return (acc['slot'], host, acc['url'], {}, {}, f'timeout after {FLEET_ACCOUNT_TIMEOUT_SECONDS:g}s', int((time.monotonic() - _t0) * 1000))
+                except Exception as exc:
+                    _cb_record_fail(host)
+                    return (acc['slot'], host, acc['url'], {}, {}, f'{type(exc).__name__}: {str(exc)[:120]}', int((time.monotonic() - _t0) * 1000))
         acc_results = await asyncio.gather(*[_fetch_single_account_bounded(a) for a in accounts_to_query], return_exceptions=True)
+    # Per-account status: a dead/slow Firebase account used to vanish
+    # silently (empty devices, no error anywhere). Now every account in the
+    # snapshot carries ok/error + latency so the UI and the logs can show
+    # exactly which account is down instead of an empty fleet.
+    _account_status = []
+    _seen_hosts = set()
     for res in acc_results:
-        if isinstance(res, Exception) or not isinstance(res, tuple):
+        if isinstance(res, Exception) or not isinstance(res, tuple) or len(res) != 7:
             continue
-        slot, host, db_url, dev_records, msg_records = res
+        slot, host, db_url, dev_records, msg_records, acc_error, acc_latency_ms = res
+        _seen_hosts.add(host)
+        _account_status.append({'slot': slot, 'host': host, 'url': db_url, 'status': 'error' if acc_error else 'ok', 'error': acc_error, 'latency_ms': acc_latency_ms, 'devices': len(dev_records or {}), 'messages': sum(len(v) if isinstance(v, (dict, list)) else 0 for v in (msg_records or {}).values())})
+        if acc_error:
+            log.warning("fleet.account_failed host=%s error=%s latency_ms=%d", host, acc_error, acc_latency_ms)
+        elif acc_latency_ms > 2000:
+            log.info("fleet.account_slow host=%s latency_ms=%d", host, acc_latency_ms)
+    for a in accounts_to_query:
+        if a['host'] not in _seen_hosts:
+            _account_status.append({'slot': a['slot'], 'host': a['host'], 'url': a['url'], 'status': 'error', 'error': 'fetch failed', 'latency_ms': 0, 'devices': 0, 'messages': 0})
+    for res in acc_results:
+        if isinstance(res, Exception) or not isinstance(res, tuple) or len(res) != 7:
+            continue
+        slot, host, db_url, dev_records, msg_records, _acc_error, _acc_latency_ms = res
         dev_lookup = {}
         for m_dev_id, raw_msgs in (msg_records or {}).items():
             if isinstance(raw_msgs, dict):
@@ -748,11 +808,9 @@ async def _fetch_fleet_snapshot(account_filter: str='all', per_device_limit: int
                 is_card = bool(re.search('\\b(?:CARD|CVV|CREDIT CARD|DEBIT CARD)\\b', body, re.I))
                 all_messages.append({'id': f'{host}:{did}:{fb_key}', 'firebase_key': fb_key, 'device_id': did, 'device_name': dev_info['name'], 'online': dev_info['online'], 'device_phone': dev_info['phone'], 'sim0_phone': dev_info['sim0_phone'], 'sim1_phone': dev_info['sim1_phone'], 'network': dev_info['network'], 'sender': sender, 'body': body, 'otp': otp_code, 'phone_in_sms': body_phones[0] if body_phones else sender_ph or '', 'is_otp': bool(otp_code), 'is_bank': is_bank, 'is_card': is_card, 'is_ping': is_ping, 'timestamp': stamp, 'timestamp_ms': ts_ms, 'host': host, 'account_slot': slot})
     all_messages.sort(key=lambda x: (x['timestamp_ms'], x['firebase_key']), reverse=True)
-    snapshot = {'accounts': [{'slot': a['slot'], 'host': a['host'], 'url': a['url']} for a in accounts_to_query], 'devices': all_devices, 'messages': all_messages, 'numbers_items': list(numbers_map.values())}
-    if can_use_cache:
-        state._FLEET_CACHE['ts'] = time.monotonic()
-        state._FLEET_CACHE['data'] = snapshot
-        _ingest_snapshot_to_delta(snapshot)
+    snapshot = {'accounts': _account_status, 'devices': all_devices, 'messages': all_messages, 'numbers_items': list(numbers_map.values())}
+    _err_count = sum(1 for s in _account_status if s.get('status') == 'error')
+    log.info("fleet.snapshot accounts=%d devices=%d messages=%d errors=%d duration_ms=%d", len(accounts_to_query), len(all_devices), len(all_messages), _err_count, int((time.monotonic() - _snapshot_started) * 1000))
     return snapshot
 
 def _save_accounts_backup_file():
@@ -780,28 +838,42 @@ def _fernet_opt():
         return None
 
 async def _firebase_write(database_url: str, auth: str, path: str, payload: dict) -> bool:
-    try:
-        async with httpx.AsyncClient(timeout=10) as c:
-            r = await c.put(
-                f"{database_url.rstrip('/')}/{path}.json",
-                params={"auth": auth} if auth else {},
-                json=payload
-            )
-            return r.status_code == 200
-    except Exception:
-        return False
+    # Shared client (connection reuse; trust_env=False so ambient proxy env
+    # can never break construction). One retry on transient failures only
+    # (timeout / 5xx) — PUT is idempotent, so a retry cannot double-write.
+    # 4xx is returned as failure immediately: another key will not help.
+    client = _get_http_client()
+    url = f"{database_url.rstrip('/')}/{path}.json"
+    params = {"auth": auth} if auth else {}
+    for attempt in (0, 1):
+        try:
+            r = await client.put(url, params=params, json=payload, timeout=10.0)
+            if r.status_code == 200:
+                return True
+            if r.status_code < 500:
+                return False
+        except httpx.HTTPError:
+            pass
+        if attempt == 0:
+            await asyncio.sleep(0.3)
+    return False
 
 async def _firebase_read(database_url: str, auth: str, path: str) -> Any:
-    try:
-        async with httpx.AsyncClient(timeout=10) as c:
-            r = await c.get(
-                f"{database_url.rstrip('/')}/{path}.json",
-                params={"auth": auth} if auth else {}
-            )
+    # Same as _firebase_write: shared client + one transient-only retry.
+    client = _get_http_client()
+    url = f"{database_url.rstrip('/')}/{path}.json"
+    params = {"auth": auth} if auth else {}
+    for attempt in (0, 1):
+        try:
+            r = await client.get(url, params=params, timeout=10.0)
             if r.status_code == 200:
                 return r.json()
-    except Exception:
-        pass
+            if r.status_code < 500:
+                return None
+        except httpx.HTTPError:
+            pass
+        if attempt == 0:
+            await asyncio.sleep(0.3)
     return None
 
 def _get_all_fb_accounts() -> list:

@@ -404,7 +404,7 @@ async def v3_health_extended():
         auth = _decrypt_auth(enc_auth)
         t0 = time.monotonic()
         try:
-            async with httpx.AsyncClient(timeout=5) as c:
+            async with httpx.AsyncClient(trust_env=False, timeout=5) as c:
                 r = await c.get(f'{db_url.rstrip('/')}/.json', params={'auth': auth, 'shallow': 'true', 'limitToFirst': '1'})
             fb_results.append({'host': host, 'ok': r.status_code == 200, 'status_code': r.status_code, 'latency_ms': round((time.monotonic() - t0) * 1000, 1)})
         except Exception as e:
@@ -415,7 +415,7 @@ async def v3_health_extended():
     if tg_token:
         t0 = time.monotonic()
         try:
-            async with httpx.AsyncClient(timeout=5) as c:
+            async with httpx.AsyncClient(trust_env=False, timeout=5) as c:
                 r = await c.get(f'https://api.telegram.org/bot{tg_token}/getMe')
             report['components']['telegram'] = {'ok': r.status_code == 200, 'latency_ms': round((time.monotonic() - t0) * 1000, 1)}
         except Exception as e:

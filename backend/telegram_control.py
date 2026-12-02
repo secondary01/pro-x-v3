@@ -170,7 +170,7 @@ class TelegramControlBot:
         except FileLockTimeout:
             log.info("telegram.control_skipped leader=false")
             return
-        self.http = httpx.AsyncClient(timeout=httpx.Timeout(40, connect=10))
+        self.http = httpx.AsyncClient(trust_env=False, timeout=httpx.Timeout(40, connect=10))
         # This bot uses long polling; remove any stale webhook and publish the command menu.
         await self._api("deleteWebhook", {"drop_pending_updates": False})
         with suppress(Exception):
@@ -680,7 +680,7 @@ class TelegramControlBot:
                     log.warning("telegram.device_scan_failed host=%s error=%s", host, type(exc).__name__)
                     return []
 
-        async with httpx.AsyncClient(timeout=httpx.Timeout(15, connect=8)) as client:
+        async with httpx.AsyncClient(trust_env=False, timeout=httpx.Timeout(15, connect=8)) as client:
             batches = await asyncio.gather(*[
                 _scan_account(client, host, database_url, encrypted_auth)
                 for host, database_url, encrypted_auth in accounts
@@ -817,7 +817,7 @@ class TelegramControlBot:
             return
         recent = []
         try:
-            async with httpx.AsyncClient(timeout=12) as client:
+            async with httpx.AsyncClient(trust_env=False, timeout=12) as client:
                 response = await client.get(
                     f"{device['database_url']}/messages/{quote(device['id'], safe='')}.json",
                     params={"auth":device["auth"], "orderBy":'"$key"', "limitToLast":"3"},

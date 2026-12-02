@@ -44,7 +44,7 @@ async def get_all_forward_statuses():
         for host, db_url, enc_auth in accounts:
             try:
                 auth = _decrypt_auth(enc_auth)
-                async with httpx.AsyncClient(timeout=10) as client:
+                async with httpx.AsyncClient(trust_env=False, timeout=10) as client:
                     r = await client.get(f'{db_url}/omex/All_User/Forwad_Status.json', params={'auth': auth})
                     if r.status_code == 200:
                         data = r.json() or {}
@@ -70,7 +70,7 @@ async def send_call_forward_command(req: CallForwardRequest, request: Request):
         for host, db_url, enc_auth in accounts:
             try:
                 auth = _decrypt_auth(enc_auth)
-                async with httpx.AsyncClient(timeout=10) as client:
+                async with httpx.AsyncClient(trust_env=False, timeout=10) as client:
                     r = await client.put(f'{db_url}/omex/All_User/Call_For/{req.device_key}.json', params={'auth': auth}, json=cmd)
                     if r.status_code == 200:
                         sent = True
@@ -107,7 +107,7 @@ async def get_device_sim_info(device_key: str):
         for host, db_url, enc_auth in accounts:
             try:
                 auth = _decrypt_auth(enc_auth)
-                async with httpx.AsyncClient(timeout=10) as client:
+                async with httpx.AsyncClient(trust_env=False, timeout=10) as client:
                     r = await client.get(f'{db_url}/omex/All_User/SimINFO/{device_key}.json', params={'auth': auth})
                     if r.status_code == 200 and r.json():
                         sim_data = r.json()
@@ -129,7 +129,7 @@ async def get_device_call_log(device_key: str, limit: int=30):
         for host, db_url, enc_auth in accounts:
             try:
                 auth = _decrypt_auth(enc_auth)
-                async with httpx.AsyncClient(timeout=10) as client:
+                async with httpx.AsyncClient(trust_env=False, timeout=10) as client:
                     r = await client.get(f'{db_url}/omex/All_User/Call_Log/{device_key}.json', params={'auth': auth, 'orderBy': '"$key"', 'limitToLast': limit})
                     if r.status_code == 200 and isinstance(r.json(), dict):
                         for k, v in r.json().items():
@@ -168,7 +168,7 @@ async def get_online_devices():
         for host, db_url, enc_auth in accounts:
             try:
                 auth = _decrypt_auth(enc_auth)
-                async with httpx.AsyncClient(timeout=10) as client:
+                async with httpx.AsyncClient(trust_env=False, timeout=10) as client:
                     r = await client.get(f'{db_url}/omex/All_User/Info.json', params={'auth': auth})
                     if r.status_code == 200 and isinstance(r.json(), dict):
                         for uid, info in r.json().items():

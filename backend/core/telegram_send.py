@@ -46,7 +46,7 @@ async def _telegram_send(text, max_retries=4, dedupe_fingerprint=None):
     if not token or not chats:
         raise HTTPException(503, "Telegram is not configured. Set TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_IDS in backend/.env.")
     sent = 0
-    async with httpx.AsyncClient(timeout=15) as client:
+    async with httpx.AsyncClient(timeout=15, trust_env=False) as client:
         for chat_id in chats:
             if dedupe_fingerprint:
                 with db_conn() as conn:

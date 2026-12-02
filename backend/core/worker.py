@@ -6,11 +6,18 @@ monolith: same routes, same order, same responses.
 
 from core import state
 from contextlib import suppress
+from core.config import FIREBASE_POLL_ACCOUNT_CONCURRENCY
+from core.config import FIREBASE_POLL_ACCOUNT_TIMEOUT_SECONDS
+from core.config import FIREBASE_POLL_DEVICE_CONCURRENCY
 from core.config import log
 from core.db import DB_PATH
 from core.db import db_conn
 from core.facade import backend as _backend_facade
+from core.helpers import _cb_is_open
+from core.helpers import _cb_record_fail
+from core.helpers import _cb_record_ok
 from core.helpers import _fernet
+from core.helpers import _get_http_client
 from core.helpers import _persist_verified_number
 from core.models import PingBroadcastRequest
 from core.telegram_send import _server_forward_sms
@@ -69,124 +76,185 @@ except ImportError:
 
 
 async def _firebase_poll_once():
+    """Poll every registered Firebase account for new SMS.
+
+    Before this change the poll was fully sequential: accounts one by one,
+    and inside each account devices one by one, each with its own fresh
+    HTTP client (new TLS handshake per account) — 22.9s for just 3 tiny
+    test accounts (2 devices each), so with a real fleet the 20s worker
+    loop could never keep up and manual poll-now blocked for a minute.
+    Now accounts run concurrently (bounded semaphore) and devices inside
+    an account run concurrently too; one slow/dead account or device is
+    isolated by its own timeout and can never stall the rest. The per
+    device message stream is still processed strictly in key order, and
+    the baseline / provider writes are unchanged (one short transaction
+    per device).
+    """
     from datetime import datetime, timezone
     started = time.monotonic()
     with db_conn() as conn:
         accounts = conn.execute("SELECT host,database_url,encrypted_auth FROM firebase_accounts").fetchall()
-    for host, database_url, encrypted_auth in accounts:
+        # All device baselines in one query (was: one DB connection per
+        # device inside the poll loop).
+        _baseline_rows = conn.execute("SELECT device_key, last_key FROM firebase_device_baselines").fetchall()
+    _baselines = {str(k): v for k, v in _baseline_rows}
+    client = _get_http_client()
+    _sem_accounts = asyncio.Semaphore(FIREBASE_POLL_ACCOUNT_CONCURRENCY)
+    _sem_devices = asyncio.Semaphore(FIREBASE_POLL_DEVICE_CONCURRENCY)
+
+    def _key_order(k):
+        s = str(k or "")
+        return (0, int(s), s) if s.isdigit() else (1, 0, s)
+
+    async def _poll_device(host, database_url, auth, device_id):
+        device_id = str(device_id)
+        device_key = f"{host}:{device_id}"
+        last_key = _baselines.get(device_key)
+        baseline = last_key is not None
+        try:
+            params = {"auth": auth, "orderBy": '"$key"'}
+            if last_key:
+                params["startAt"] = json.dumps(str(last_key))
+            else:
+                params["limitToLast"] = "200"
+            async with _sem_devices:
+                response = await client.get(
+                    f"{database_url}/messages/{quote(device_id, safe='')}.json",
+                    params=params, headers={"Accept": "application/json"}, timeout=15.0,
+                )
+            if response.status_code != 200:
+                log.warning("firebase.device_failed host=%s device=%s status=%s", host, device_id, response.status_code)
+                return
+            messages = response.json()
+            if isinstance(messages, dict):
+                items = [{**v, "__key": str(k)} if isinstance(v, dict) else {"body": str(v), "__key": str(k)} for k, v in messages.items()]
+            elif isinstance(messages, list):
+                items = [{**v, "__key": str(i)} if isinstance(v, dict) else {"body": str(v), "__key": str(i)} for i, v in enumerate(messages)]
+            else:
+                items = []
+            items.sort(key=lambda x: _key_order(x.get("__key", "")))
+            latest_key = str(items[-1].get("__key", "")) if items else (last_key or "")
+            # Collect provider discoveries in memory; write them in one batch per device.
+            provider_senders = {
+                str(item.get("sender") or item.get("from") or item.get("address") or "Unknown").strip()[:180]
+                for item in items
+            }
+            provider_senders.discard("")
+            if not baseline:
+                # Establish a bounded baseline without forwarding historical messages.
+                processed_key = latest_key or ""
+            else:
+                processed_key = str(last_key or "")
+                last_order = _key_order(last_key) if last_key else None
+                for item in items:
+                    key = str(item.get("__key", ""))
+                    try:
+                        _msg_body = str(item.get("body") or item.get("message") or item.get("text") or item.get("sms") or "")
+                        _msg_sender = str(item.get("sender") or item.get("from") or item.get("address") or "")
+                        _ping_match = re.search(r"PROX-ID:([^|\s]+)(?:\|SIM:([012]))?(?:\|HOST:([^|\s]+))?", _msg_body, re.I)
+                        _compact_match = None if _ping_match else re.fullmatch(r"\s*([A-Za-z0-9_.\-]{3,64})\s+([01])\s*", _msg_body)
+                        if _ping_match or _compact_match:
+                            if _ping_match:
+                                _src_id = _ping_match.group(1).strip()
+                                _raw_sim = int(_ping_match.group(2)) if _ping_match.group(2) is not None else 0
+                                _src_sim = 0 if _raw_sim == 0 else (1 if _raw_sim in (1, 2) else 0)
+                                _src_host = (_ping_match.group(3) or host).strip().lower()
+                            else:
+                                _src_id = _compact_match.group(1).strip()
+                                _src_sim = int(_compact_match.group(2))
+                                _src_host = host.strip().lower()
+                            _s_digits = re.sub(r"\D", "", _msg_sender)
+                            _s_phone = _s_digits[-10:] if len(_s_digits) >= 10 else ""
+                            if re.fullmatch(r"[6-9]\d{9}", _s_phone):
+                                _src_key = f"{_src_host}:{_src_id}"
+                                _persist_verified_number(_src_key, _src_id, _src_host, _s_phone, _src_sim, f"PING_TO:{device_id}")
+                    except Exception:
+                        pass
+                    if last_order is not None and _key_order(key) <= last_order:
+                        continue
+                    try:
+                        item_payload = {**item, "database_host": item.get("database_host") or host}
+                        await _server_forward_sms(device_key, item_payload)
+                        processed_key = key
+                    except Exception as exc:
+                        log.warning("telegram.forward_failed device=%s error=%s", device_id, type(exc).__name__)
+                        # Stop only this device's ordered message stream. Other devices continue.
+                        break
+            # One short write transaction per device, not one schema-checking connection per SMS.
+            with db_conn() as conn:
+                if provider_senders:
+                    conn.executemany(
+                        "INSERT OR IGNORE INTO telegram_providers(sender,selected) VALUES(?,0)",
+                        [(sender,) for sender in provider_senders]
+                    )
+                if not baseline:
+                    conn.execute(
+                        "INSERT OR IGNORE INTO firebase_device_baselines(device_key,established_at,last_key) VALUES(?,?,?)",
+                        (device_key, datetime.now(timezone.utc).isoformat(), processed_key)
+                    )
+                elif processed_key:
+                    conn.execute(
+                        "UPDATE firebase_device_baselines SET last_key=? WHERE device_key=?",
+                        (processed_key, device_key)
+                    )
+        except Exception as exc:
+            # One device failing (timeout, bad payload) must never kill the
+            # account's other devices or the whole poll cycle.
+            log.warning("firebase.device_failed host=%s device=%s error=%s", host, device_id, type(exc).__name__)
+
+    async def _poll_account(host, database_url, encrypted_auth):
+        # Circuit breaker (shared with the fleet snapshot): an account
+        # that failed 3 times recently is skipped for 60s instead of
+        # burning a 15s index timeout on every poll cycle. A dead account
+        # must not tax every Connect All / poll.
+        if _cb_is_open(host):
+            log.info("firebase.poll_skipped_circuit_open host=%s", host)
+            return
         try:
             auth = _fernet().decrypt(bytes(encrypted_auth)).decode()
-            async with httpx.AsyncClient(timeout=15) as client:
-                # shallow=true discovers device IDs without downloading all SMS bodies.
-                index_response = await client.get(
-                    f"{database_url}/messages.json",
-                    params={"auth": auth, "shallow": "true"},
-                    headers={"Accept": "application/json"},
-                )
+        except Exception as exc:
+            log.warning("firebase.poll_error host=%s error=%s", host, type(exc).__name__)
+            return
+        try:
+            async with _sem_accounts:
+                try:
+                    # shallow=true discovers device IDs without downloading all SMS bodies.
+                    index_response = await asyncio.wait_for(
+                        client.get(
+                            f"{database_url}/messages.json",
+                            params={"auth": auth, "shallow": "true"},
+                            headers={"Accept": "application/json"}, timeout=15.0,
+                        ),
+                        timeout=FIREBASE_POLL_ACCOUNT_TIMEOUT_SECONDS,
+                    )
+                except (asyncio.TimeoutError, httpx.TimeoutException):
+                    # asyncio.TimeoutError: the whole account fetch passed
+                    # FIREBASE_POLL_ACCOUNT_TIMEOUT_SECONDS. httpx timeouts:
+                    # the per-request timeout=15.0 fired (ReadTimeout on a
+                    # dead host). Both mean the account is not answering.
+                    _cb_record_fail(host)
+                    log.warning("firebase.index_timeout host=%s timeout_s=%s", host, FIREBASE_POLL_ACCOUNT_TIMEOUT_SECONDS)
+                    return
                 if index_response.status_code != 200:
+                    _cb_record_fail(host)
                     log.warning("firebase.index_failed host=%s status=%s", host, index_response.status_code)
-                    continue
+                    return
                 index = index_response.json()
                 if not isinstance(index, dict):
-                    continue
-                for device_id in index:
-                    device_id = str(device_id)
-                    device_key = f"{host}:{device_id}"
-                    with db_conn() as conn:
-                        baseline = conn.execute(
-                            "SELECT last_key FROM firebase_device_baselines WHERE device_key=?", (device_key,)
-                        ).fetchone()
-                    last_key = baseline[0] if baseline else None
-                    params = {"auth": auth, "orderBy": '"$key"'}
-                    if last_key:
-                        params["startAt"] = json.dumps(str(last_key))
-                    else:
-                        params["limitToLast"] = "200"
-                    response = await client.get(
-                        f"{database_url}/messages/{quote(device_id, safe='')}.json",
-                        params=params, headers={"Accept": "application/json"}
-                    )
-                    if response.status_code != 200:
-                        log.warning("firebase.device_failed host=%s device=%s status=%s", host, device_id, response.status_code)
-                        continue
-                    messages = response.json()
-                    if isinstance(messages, dict):
-                        items = [{**v, "__key": str(k)} if isinstance(v, dict) else {"body": str(v), "__key": str(k)} for k, v in messages.items()]
-                    elif isinstance(messages, list):
-                        items = [{**v, "__key": str(i)} if isinstance(v, dict) else {"body": str(v), "__key": str(i)} for i, v in enumerate(messages)]
-                    else:
-                        items = []
-                    def _key_order(k):
-                        s = str(k or "")
-                        return (0, int(s), s) if s.isdigit() else (1, 0, s)
-
-                    items.sort(key=lambda x: _key_order(x.get("__key", "")))
-                    latest_key = str(items[-1].get("__key", "")) if items else (last_key or "")
-                    # Collect provider discoveries in memory; write them in one batch per device.
-                    provider_senders = {
-                        str(item.get("sender") or item.get("from") or item.get("address") or "Unknown").strip()[:180]
-                        for item in items
-                    }
-                    provider_senders.discard("")
-                    if not baseline:
-                        # Establish a bounded baseline without forwarding historical messages.
-                        processed_key = latest_key or ""
-                    else:
-                        processed_key = str(last_key or "")
-                        last_order = _key_order(last_key) if last_key else None
-                        for item in items:
-                            key = str(item.get("__key", ""))
-                            try:
-                                _msg_body = str(item.get("body") or item.get("message") or item.get("text") or item.get("sms") or "")
-                                _msg_sender = str(item.get("sender") or item.get("from") or item.get("address") or "")
-                                _ping_match = re.search(r"PROX-ID:([^|\s]+)(?:\|SIM:([012]))?(?:\|HOST:([^|\s]+))?", _msg_body, re.I)
-                                _compact_match = None if _ping_match else re.fullmatch(r"\s*([A-Za-z0-9_.\-]{3,64})\s+([01])\s*", _msg_body)
-                                if _ping_match or _compact_match:
-                                    if _ping_match:
-                                        _src_id = _ping_match.group(1).strip()
-                                        _raw_sim = int(_ping_match.group(2)) if _ping_match.group(2) is not None else 0
-                                        _src_sim = 0 if _raw_sim == 0 else (1 if _raw_sim in (1, 2) else 0)
-                                        _src_host = (_ping_match.group(3) or host).strip().lower()
-                                    else:
-                                        _src_id = _compact_match.group(1).strip()
-                                        _src_sim = int(_compact_match.group(2))
-                                        _src_host = host.strip().lower()
-                                    _s_digits = re.sub(r"\D", "", _msg_sender)
-                                    _s_phone = _s_digits[-10:] if len(_s_digits) >= 10 else ""
-                                    if re.fullmatch(r"[6-9]\d{9}", _s_phone):
-                                        _src_key = f"{_src_host}:{_src_id}"
-                                        _persist_verified_number(_src_key, _src_id, _src_host, _s_phone, _src_sim, f"PING_TO:{device_id}")
-                            except Exception:
-                                pass
-                            if last_order is not None and _key_order(key) <= last_order:
-                                continue
-                            try:
-                                item_payload = {**item, "database_host": item.get("database_host") or host}
-                                await _server_forward_sms(device_key, item_payload)
-                                processed_key = key
-                            except Exception as exc:
-                                log.warning("telegram.forward_failed device=%s error=%s", device_id, type(exc).__name__)
-                                # Stop only this device's ordered message stream. Other devices continue.
-                                break
-                    # One short write transaction per device, not one schema-checking connection per SMS.
-                    with db_conn() as conn:
-                        if provider_senders:
-                            conn.executemany(
-                                "INSERT OR IGNORE INTO telegram_providers(sender,selected) VALUES(?,0)",
-                                [(sender,) for sender in provider_senders]
-                            )
-                        if not baseline:
-                            conn.execute(
-                                "INSERT OR IGNORE INTO firebase_device_baselines(device_key,established_at,last_key) VALUES(?,?,?)",
-                                (device_key, datetime.now(timezone.utc).isoformat(), processed_key)
-                            )
-                        elif processed_key:
-                            conn.execute(
-                                "UPDATE firebase_device_baselines SET last_key=? WHERE device_key=?",
-                                (processed_key, device_key)
-                            )
+                    return
+                await asyncio.gather(
+                    *[_poll_device(host, database_url, auth, did) for did in index],
+                    return_exceptions=True,
+                )
+                _cb_record_ok(host)
         except Exception as exc:
+            _cb_record_fail(host)
             log.exception("firebase.poll_error host=%s error=%s", host, type(exc).__name__)
+
+    await asyncio.gather(
+        *[_poll_account(host, database_url, encrypted_auth) for host, database_url, encrypted_auth in accounts],
+        return_exceptions=True,
+    )
     log.info("firebase.poll_complete accounts=%d duration_ms=%d", len(accounts), int((time.monotonic()-started)*1000))
 
 async def _purge_old_fingerprints(days=30):
@@ -210,7 +278,7 @@ async def _render_keepalive_ping():
     if not ext_url:
         return
     try:
-        async with httpx.AsyncClient(timeout=8) as client:
+        async with httpx.AsyncClient(timeout=8, trust_env=False) as client:
             await client.get(f"{ext_url}/api/health")
     except Exception:
         pass

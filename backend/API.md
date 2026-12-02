@@ -104,7 +104,7 @@ PYTHONPATH=backend DASHBOARD_TOKEN=test-token-123 \
 
 `PYTHONPATH=backend` matters: `app.py` does a plain `from nexchecker import …`,
 so without it the NexChecker engines fail to import and the checker degrades
-to 0/25 platforms (the app stays up). Verified locally 2026-11-28:
+to 0/26 platforms (the app stays up). Verified locally 2026-11-28:
 `/` 200 (1,431,376 bytes), `/api/services` 25 services,
 `/api/health` ok with `nexchecker: {active_platforms: 1, total_platforms: 25}`,
 `/api/nex/platforms` 200 with a token / 401 without, `/v3` 302 → `/`.

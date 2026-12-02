@@ -116,7 +116,7 @@ class MyntraClient:
 
     def _get_sync_client(self) -> httpx.Client:
         if self._sync_client is None or self._sync_client.is_closed:
-            self._sync_client = httpx.Client(
+            self._sync_client = httpx.Client(trust_env=False,
                 base_url=self.base_url,
                 headers=self._headers(),
                 timeout=httpx.Timeout(connect=10.0, read=30.0, write=10.0, pool=10.0),
@@ -126,7 +126,7 @@ class MyntraClient:
 
     def _get_async_client(self) -> httpx.AsyncClient:
         if self._async_client is None or self._async_client.is_closed:
-            self._async_client = httpx.AsyncClient(
+            self._async_client = httpx.AsyncClient(trust_env=False,
                 base_url=self.base_url,
                 headers=self._headers(),
                 timeout=httpx.Timeout(connect=10.0, read=30.0, write=10.0, pool=10.0),

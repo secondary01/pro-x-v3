@@ -7,7 +7,11 @@ monolith: same routes, same order, same responses.
 from core import state
 from collections import defaultdict, deque
 from core.auth import require_dashboard_auth
+from core.config import BULK_CHECK_CONCURRENCY
+from core.config import BULK_CHECK_MAX_NUMBERS
+from core.config import BULK_CHECK_TIMEOUT_SECONDS
 from core.config import EXTRA_KEYS_JSON_PATH
+from core.config import log
 from core.db import db_conn
 from core.helpers import _check_number_nex
 from core.helpers import _dev_resolve_base_url
@@ -33,8 +37,10 @@ from fastapi import FastAPI, HTTPException, Request, Depends, Header
 from fastapi.responses import PlainTextResponse, HTMLResponse
 from routes.devices import unified_device_inventory
 from typing import List, Optional, Dict, Any
+import asyncio
 import json
 import re
+import time
 from fastapi import APIRouter
 
 router = APIRouter()
@@ -85,7 +91,7 @@ async def nex_check(payload: NexCheckRequest):
         supported = ', '.join((p['label'] for p in _nex_list_platforms()['platforms']))
         raise HTTPException(400, f"Unknown platform '{payload.platform or payload.service}'. Supported: {supported}")
     phone = _nex_clean_phone(payload.phone or payload.number)
-    result = await _nex_execute_check(key, phone)
+    result = await _nex_execute_check(key, phone, timeout=payload.timeout)
     status = str(result.get('status', 'UNKNOWN')).upper()
     return {'success': status in ('REGISTERED', 'NOT_REGISTERED'), 'platform': key, 'phone': phone, 'registered': bool(result.get('registered')) or status == 'REGISTERED', 'fresh': bool(result.get('fresh')) or status == 'NOT_REGISTERED', **result}
 
@@ -144,6 +150,18 @@ async def add_extra_checker_api_keys(payload: ExtraCheckerKeysRequest):
 
 @router.post('/api/check/bulk', dependencies=[Depends(require_dashboard_auth)])
 async def bulk_check_numbers(payload: BulkCheckRequest):
+    """Bulk check: many numbers, one service.
+
+    Before this change the numbers were checked strictly one after another
+    with no per-number timeout — 10 Flipkart numbers took ~14s, and a
+    browser platform (45s page timeouts) could stall a batch for minutes
+    with no partial results. Now numbers run concurrently (bounded
+    semaphore), each with its own timeout, and one failing number can
+    never abort the batch: it comes back as an ERROR result instead.
+    Result order matches the request order; the response shape is
+    unchanged (only an additive elapsed_ms).
+    """
+    _bulk_started = time.monotonic()
     results = []
     active = empty = unknown = errors = 0
     seen_nums = set()
@@ -153,19 +171,29 @@ async def bulk_check_numbers(payload: BulkCheckRequest):
         if 10 <= len(digits) <= 15 and digits not in seen_nums:
             seen_nums.add(digits)
             clean_nums.append(digits)
-    for num in clean_nums:
+    if len(clean_nums) > BULK_CHECK_MAX_NUMBERS:
+        raise HTTPException(400, f'Too many numbers: {len(clean_nums)} (max {BULK_CHECK_MAX_NUMBERS} per bulk request). Split into smaller batches.')
+    _sem = asyncio.Semaphore(BULK_CHECK_CONCURRENCY)
+
+    async def _one(num: str):
         cached = cache_get(payload.service, num)
         if cached:
-            res = cached
-        else:
-            try:
-                req = CheckRequest(service=payload.service, number=num)
-                res = await _check_number_nex(req)
-            except HTTPException as exc:
-                errors += 1
-                unknown += 1
-                results.append({'service': payload.service, 'number': num, 'verdict': 'ERROR', 'detail': exc.detail})
-                continue
+            return cached
+        try:
+            async with _sem:
+                return await asyncio.wait_for(
+                    _check_number_nex(CheckRequest(service=payload.service, number=num)),
+                    timeout=BULK_CHECK_TIMEOUT_SECONDS,
+                )
+        except asyncio.TimeoutError:
+            return {'service': payload.service, 'number': num, 'verdict': 'ERROR', 'detail': f'Check timed out after {BULK_CHECK_TIMEOUT_SECONDS:g}s'}
+        except HTTPException as exc:
+            return {'service': payload.service, 'number': num, 'verdict': 'ERROR', 'detail': exc.detail}
+        except Exception as exc:
+            return {'service': payload.service, 'number': num, 'verdict': 'ERROR', 'detail': f'{type(exc).__name__}: {str(exc)[:200]}'}
+
+    results = await asyncio.gather(*[_one(n) for n in clean_nums])
+    for res in results:
         v = res.get('verdict', 'UNKNOWN')
         if v == 'ACTIVE':
             active += 1
@@ -173,9 +201,12 @@ async def bulk_check_numbers(payload: BulkCheckRequest):
             empty += 1
         else:
             unknown += 1
-        results.append(res)
+            if v == 'ERROR':
+                errors += 1
+    _elapsed_ms = int((time.monotonic() - _bulk_started) * 1000)
+    log.info("check.bulk service=%s total=%d active=%d empty=%d unknown=%d errors=%d elapsed_ms=%d", payload.service, len(clean_nums), active, empty, unknown, errors, _elapsed_ms)
     audit_event('check.bulk', f'service={payload.service} count={len(clean_nums)} active={active} empty={empty}')
-    return {'ok': True, 'service': payload.service, 'total': len(clean_nums), 'active': active, 'empty': empty, 'unknown': unknown, 'errors': errors, 'results': results}
+    return {'ok': True, 'service': payload.service, 'total': len(clean_nums), 'active': active, 'empty': empty, 'unknown': unknown, 'errors': errors, 'results': results, 'elapsed_ms': _elapsed_ms}
 
 @router.get('/api/checks/history', dependencies=[Depends(require_dashboard_auth)])
 async def check_history(verdict: str='', q: str='', limit: int=50):
@@ -200,6 +231,15 @@ async def check_history(verdict: str='', q: str='', limit: int=50):
 
 @router.post('/api/check/matrix', dependencies=[Depends(require_dashboard_auth)])
 async def matrix_check_numbers(payload: MatrixCheckRequest):
+    """Matrix check: many numbers x many services.
+
+    Same fix as bulk check: cells used to run strictly one after another
+    (up to 12 services x 15 numbers = 180 sequential checks, no timeout,
+    one failure could 500 the whole matrix). Now cells run concurrently
+    under a bounded semaphore with a per-cell timeout and per-cell
+    isolation. Response shape unchanged (only an additive elapsed_ms).
+    """
+    _m_started = time.monotonic()
     clean_services = []
     for s in payload.services:
         try:
@@ -215,30 +255,45 @@ async def matrix_check_numbers(payload: MatrixCheckRequest):
     clean_numbers = clean_numbers[:15]
     if not clean_services or not clean_numbers:
         raise HTTPException(400, 'Provide valid services and 10-15 digit phone numbers')
+    _sem = asyncio.Semaphore(BULK_CHECK_CONCURRENCY)
+
+    async def _cell(num: str, svc: str):
+        cached = cache_get(svc, num)
+        if cached:
+            return cached
+        try:
+            async with _sem:
+                return await asyncio.wait_for(
+                    _check_number_nex(CheckRequest(service=svc, number=num)),
+                    timeout=BULK_CHECK_TIMEOUT_SECONDS,
+                )
+        except asyncio.TimeoutError:
+            return {'service': svc, 'number': num, 'verdict': 'ERROR', 'detail': f'Check timed out after {BULK_CHECK_TIMEOUT_SECONDS:g}s'}
+        except HTTPException as exc:
+            return {'service': svc, 'number': num, 'verdict': 'ERROR', 'detail': exc.detail}
+        except Exception as exc:
+            return {'service': svc, 'number': num, 'verdict': 'ERROR', 'detail': f'{type(exc).__name__}: {str(exc)[:200]}'}
+
+    _cells = [(num, svc) for num in clean_numbers for svc in clean_services]
+    _res_list = await asyncio.gather(*[_cell(n, s) for n, s in _cells])
     matrix = {}
     summary = {'total_cells': 0, 'active': 0, 'empty': 0, 'unknown': 0}
     for num in clean_numbers:
         matrix[num] = {}
-        for svc in clean_services:
-            summary['total_cells'] += 1
-            cached = cache_get(svc, num)
-            if cached:
-                res = cached
-            else:
-                try:
-                    res = await _check_number_nex(CheckRequest(service=svc, number=num))
-                except HTTPException as exc:
-                    res = {'service': svc, 'number': num, 'verdict': 'ERROR', 'detail': exc.detail}
-            v = res.get('verdict', 'UNKNOWN')
-            if v == 'ACTIVE':
-                summary['active'] += 1
-            elif v == 'EMPTY':
-                summary['empty'] += 1
-            else:
-                summary['unknown'] += 1
-            matrix[num][svc] = {'verdict': v, 'operator': res.get('operator'), 'cached': bool(res.get('cached'))}
+    for (num, svc), res in zip(_cells, _res_list):
+        summary['total_cells'] += 1
+        v = res.get('verdict', 'UNKNOWN')
+        if v == 'ACTIVE':
+            summary['active'] += 1
+        elif v == 'EMPTY':
+            summary['empty'] += 1
+        else:
+            summary['unknown'] += 1
+        matrix[num][svc] = {'verdict': v, 'operator': res.get('operator'), 'cached': bool(res.get('cached'))}
+    _elapsed_ms = int((time.monotonic() - _m_started) * 1000)
+    log.info("check.matrix numbers=%d services=%d cells=%d active=%d empty=%d unknown=%d elapsed_ms=%d", len(clean_numbers), len(clean_services), summary['total_cells'], summary['active'], summary['empty'], summary['unknown'], _elapsed_ms)
     audit_event('check.matrix', f'numbers={len(clean_numbers)} services={len(clean_services)} active={summary['active']}')
-    return {'ok': True, 'services': clean_services, 'numbers': clean_numbers, 'summary': summary, 'matrix': matrix}
+    return {'ok': True, 'services': clean_services, 'numbers': clean_numbers, 'summary': summary, 'matrix': matrix, 'elapsed_ms': _elapsed_ms}
 
 @router.get('/api/check/find-fresh', dependencies=[Depends(require_dashboard_auth)])
 async def find_fresh_device_sim(service: str, online_only: bool=True, max_checks: int=8):
@@ -258,7 +313,11 @@ async def find_fresh_device_sim(service: str, online_only: bool=True, max_checks
                 if checks_done >= max(1, min(int(max_checks), 20)):
                     continue
                 checks_done += 1
-                res = await _check_number_nex(CheckRequest(service=clean_svc, number=ph))
+                try:
+                    res = await asyncio.wait_for(_check_number_nex(CheckRequest(service=clean_svc, number=ph)), timeout=BULK_CHECK_TIMEOUT_SECONDS)
+                except Exception:
+                    # One bad check must not 500 the whole find-fresh scan.
+                    res = {'service': clean_svc, 'number': ph, 'verdict': 'UNKNOWN'}
             verdict = res.get('verdict', 'UNKNOWN')
             entry = {'service': clean_svc, 'phone': ph, 'sim_slot': sim_idx, 'verdict': verdict, 'operator': res.get('operator'), 'cached': bool(res.get('cached')), 'device_key': dev['device_key'], 'device_id': dev['id'], 'device_name': dev['alias'] or dev['name'], 'online': dev['online']}
             checked.append(entry)

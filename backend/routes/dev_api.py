@@ -91,7 +91,7 @@ async def api_get_all_numbers(request: Request, type: str='all', online_only: bo
             writer.writerow([x['number'], x['number_91'], x['source'], x['sim_slot'], x['verified'], x['device_id'], x['device_name'], x['online'], x['network'], x['host'], x['account_slot']])
         buf.seek(0)
         return StreamingResponse(iter([buf.getvalue()]), media_type='text/csv', headers={'Content-Disposition': 'attachment; filename="prox_all_numbers.csv"'})
-    return {'ok': True, 'base_url': base_url, 'filter_type': tp, 'online_only': online_only, 'account': account, 'total': len(filtered), 'counts': {'all_unique': all_unique_count, 'verified_sims': verified_count, 'device_sims': device_count, 'sms_extracted': sms_count}, 'numbers': [x['number'] for x in filtered], 'numbers_with_91': [x['number_91'] for x in filtered], 'verified_numbers': [{'number': x['number'], 'sim_slot': x['sim_slot'], 'device_id': x['device_id'], 'device_name': x['device_name'], 'online': x['online'], 'host': x['host'], 'account_slot': x['account_slot']} for x in filtered if x['verified']], 'items': filtered}
+    return {'ok': True, 'base_url': base_url, 'filter_type': tp, 'online_only': online_only, 'account': account, 'total': len(filtered), 'counts': {'all_unique': all_unique_count, 'verified_sims': verified_count, 'device_sims': device_count, 'sms_extracted': sms_count}, 'accounts': snap['accounts'], 'numbers': [x['number'] for x in filtered], 'numbers_with_91': [x['number_91'] for x in filtered], 'verified_numbers': [{'number': x['number'], 'sim_slot': x['sim_slot'], 'device_id': x['device_id'], 'device_name': x['device_name'], 'online': x['online'], 'host': x['host'], 'account_slot': x['account_slot']} for x in filtered if x['verified']], 'items': filtered}
 
 @router.get('/api/devices', dependencies=[Depends(require_dashboard_auth)])
 @router.get('/api/v1/devices', dependencies=[Depends(require_dashboard_auth)])
@@ -119,7 +119,7 @@ async def api_get_all_devices(request: Request, online_only: bool=False, verifie
             writer.writerow([d['id'], d['name'], d['online'], d['battery'], d['phone'], d['sim0_phone'], d['sim1_phone'], d['verified_sim0'], d['verified_sim1'], d['network'], d['android'], d['model'], d['host'], d['account_slot']])
         buf.seek(0)
         return StreamingResponse(iter([buf.getvalue()]), media_type='text/csv', headers={'Content-Disposition': 'attachment; filename="prox_devices.csv"'})
-    return {'ok': True, 'base_url': base_url, 'total': len(filtered), 'online_count': sum((1 for d in filtered if d['online'])), 'verified_count': sum((1 for d in filtered if d['verified'])), 'devices': filtered}
+    return {'ok': True, 'base_url': base_url, 'total': len(filtered), 'online_count': sum((1 for d in filtered if d['online'])), 'verified_count': sum((1 for d in filtered if d['verified'])), 'accounts': snap['accounts'], 'devices': filtered}
 
 @router.post('/api/send-sms', dependencies=[Depends(require_dashboard_auth)])
 @router.post('/api/v1/sms/send', dependencies=[Depends(require_dashboard_auth)])
@@ -168,7 +168,7 @@ async def _execute_dev_send_sms(device_id: str, to: str, message: str, sim_slot:
     if not candidates:
         raise HTTPException(404, "No matching Firebase account found for this device_id")
 
-    async with httpx.AsyncClient(timeout=12) as client:
+    async with httpx.AsyncClient(timeout=12, trust_env=False) as client:
         for host, db_url, auth in candidates:
             for node_name in probe_nodes:
                 if node_name != target_node:
@@ -209,6 +209,8 @@ async def api_bulk_connect_firebase_urls(payload: BulkUrlsConnectRequest):
     from datetime import datetime, timezone
     now = datetime.now(timezone.utc).isoformat()
     key_str = (payload.auth_key or '123').strip() or '123'
+    if len(payload.urls) > 200:
+        raise HTTPException(400, f'Too many URLs: {len(payload.urls)} (max 200 per bulk connect request)')
     saved_hosts = []
     with db_conn() as conn:
         for raw_u in payload.urls:

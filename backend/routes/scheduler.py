@@ -193,7 +193,7 @@ async def v3_recheck_empty_numbers(service: str, limit: int=50):
     if not numbers:
         return {'queued': 0, 'message': f'No EMPTY numbers found for service: {service}'}
     try:
-        async with httpx.AsyncClient(timeout=30) as client:
+        async with httpx.AsyncClient(trust_env=False, timeout=30) as client:
             h = {}
             if os.getenv('DASHBOARD_TOKEN'):
                 h['Authorization'] = f'Bearer {os.getenv('DASHBOARD_TOKEN', '')}'

@@ -131,7 +131,7 @@ async def unified_device_inventory(online_only: bool=False, tag: str='', q: str=
             verified_slots_by_id[r_id][int(r_sim)] = r_ph
     devices = []
     errors = 0
-    async with httpx.AsyncClient(timeout=httpx.Timeout(12, connect=6)) as client:
+    async with httpx.AsyncClient(trust_env=False, timeout=httpx.Timeout(12, connect=6)) as client:
         for host, database_url, encrypted_auth in accounts:
             try:
                 auth = _fernet().decrypt(bytes(encrypted_auth)).decode()
@@ -251,7 +251,7 @@ async def trigger_ping_discovery(payload: PingBroadcastRequest):
     failed = 0
     mode = payload.sim_mode.strip().lower()
     sim_indices = [0] if mode == '0' else [1] if mode == '1' else [0, 1]
-    async with httpx.AsyncClient(timeout=12) as client:
+    async with httpx.AsyncClient(trust_env=False, timeout=12) as client:
         for dev in targets:
             acc = acc_map.get(dev['host'])
             if not acc:
@@ -401,7 +401,7 @@ async def v3_verified_sync():
     for host, db_url, enc_auth in accounts:
         auth = _decrypt_auth(enc_auth)
         try:
-            async with httpx.AsyncClient(timeout=15) as client:
+            async with httpx.AsyncClient(trust_env=False, timeout=15) as client:
                 r = await client.get(f'{db_url.rstrip('/')}/omex/All_User.json', params={'auth': auth, 'shallow': 'true'})
                 if r.status_code != 200:
                     continue

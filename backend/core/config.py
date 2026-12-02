@@ -45,6 +45,20 @@ _SAFE_FLAT_ASSETS = {
 
 _RATE_LIMIT_PER_MIN = max(60, int(os.getenv("RATE_LIMIT_PER_MIN", "360")))
 
+# --- Bulk / fleet hardening tunables (env-overridable; safe defaults) ------
+# Fleet snapshot cache: how long a merged-view snapshot is reused, and how
+# long one slow/dead Firebase account may hold up a snapshot fetch.
+FLEET_CACHE_TTL_SECONDS = float(os.getenv("FLEET_CACHE_TTL_SECONDS", "15"))
+FLEET_ACCOUNT_TIMEOUT_SECONDS = float(os.getenv("FLEET_ACCOUNT_TIMEOUT_SECONDS", "4.5"))
+# Bulk checker: max numbers per bulk request, concurrency, per-item timeout.
+BULK_CHECK_CONCURRENCY = max(1, int(os.getenv("BULK_CHECK_CONCURRENCY", "8")))
+BULK_CHECK_TIMEOUT_SECONDS = float(os.getenv("BULK_CHECK_TIMEOUT_SECONDS", "30"))
+BULK_CHECK_MAX_NUMBERS = max(1, int(os.getenv("BULK_CHECK_MAX_NUMBERS", "500")))
+# Firebase worker poll: bounded parallelism across accounts and devices.
+FIREBASE_POLL_ACCOUNT_CONCURRENCY = max(1, int(os.getenv("FIREBASE_POLL_ACCOUNT_CONCURRENCY", "8")))
+FIREBASE_POLL_DEVICE_CONCURRENCY = max(1, int(os.getenv("FIREBASE_POLL_DEVICE_CONCURRENCY", "16")))
+FIREBASE_POLL_ACCOUNT_TIMEOUT_SECONDS = float(os.getenv("FIREBASE_POLL_ACCOUNT_TIMEOUT_SECONDS", "60"))
+
 CHECKER_JSON_PATH = Path(DB_PATH).resolve().parent / "checker_results.json"
 
 EXTRA_KEYS_JSON_PATH = Path(DB_PATH).resolve().parent / "checker_api_keys.json"

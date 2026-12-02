@@ -8,12 +8,16 @@ honest per-platform status:
   (an upstream token, a saved session, or a real browser). The ``setup_hint``
   says exactly what, so the UI never shows a fake verdict.
 
-25 platforms: the original 13 NexChecker platforms, the 11 old Speed Check
+26 platforms: the original 13 NexChecker platforms, the 11 old Speed Check
 services NexChecker had no engine for (Gosats, Plutos, Starexch, Shein, Oyo,
-Mantrimall, Brevistay, CrownIt, HabitYoga, Lenskart, Operator), and Toing
-(via the Swiggy pre-OTP existence check). MyJio maps to JioMart.
+Mantrimall, Brevistay, CrownIt, HabitYoga, Lenskart, Operator), Toing
+(via the Swiggy pre-OTP existence check), and Uber (dedicated browser
+engine on auth.uber.com — no silent HTTP path exists: Uber's phone-submit
+needs a solved Arkose challenge token, and its Continue step sends Uber's
+own sign-in SMS to a registered number, so the engine reads the
+post-Continue screen and never touches any OTP). MyJio maps to JioMart.
 
-Browser engines (Amazon, Swiggy, Toing, Zepto, AJIO, Nykaa, Blinkit,
+Browser engines (Amazon, Swiggy, Toing, Uber, Zepto, AJIO, Nykaa, Blinkit,
 JioMart, Domino's, BigBasket, and the 10 generic-probe services) run when a
 browser is available: a remote Chromium via ``NEX_BROWSER_WS_URL`` (the
 supported path on the Render free plan — the user runs the browser on their
@@ -35,7 +39,11 @@ OTP, so it must not use the generic probe).
 No check here ever sends an SMS or OTP to the number being checked, except
 for the documented caveat on generic-probe services: pressing Continue on a
 site's own sign-in page may trigger that site's normal sign-in SMS. The
-probe itself never reads or uses any OTP. See generic_check.py.
+probe itself never reads or uses any OTP. Uber is a stronger case of the
+same caveat and has its own dedicated engine for it: on Uber, Continue
+certainly sends Uber's sign-in SMS to a registered number, so Uber is
+never checked with the generic probe (same rule as Zepto). See
+generic_check.py and uber_check.py.
 """
 
 from __future__ import annotations
@@ -83,6 +91,11 @@ try:
 except Exception:  # pragma: no cover
     check_swiggy = None
     check_toing = None
+
+try:
+    from .uber_check import check_uber
+except Exception:  # pragma: no cover
+    check_uber = None
 
 
 def _generic_fn(key: str):
@@ -148,6 +161,12 @@ _PLATFORM_REGISTRY: List[Dict[str, Any]] = [
         "engine_kind": "browser",
         "engine_fn": check_toing,
         "mechanism": "Toing (via Swiggy): same pre-OTP existence check as Swiggy — Toing accounts are Swiggy profile accounts. Never calls Toing's otp_send endpoint (that sends a real OTP). Verdict reflects the underlying Swiggy profile registration.",
+    },
+    {
+        "key": "uber", "label": "Uber", "category": "rides",
+        "engine_kind": "browser",
+        "engine_fn": check_uber,
+        "mechanism": "Dedicated browser engine: opens auth.uber.com/v2/, types the number and presses Continue, then reads the screen Uber lands on — OTP/code screen means registered, 'couldn't find an account'/sign-up screen means not registered. No silent HTTP path exists: Uber's phone-submit (POST /v2/submit-form) requires a solved Arkose challenge token, and pressing Continue is itself the step that sends Uber's sign-in SMS to a registered number, so the engine never reads or uses any OTP and only check numbers you own.",
     },
     {
         "key": "zepto", "label": "Zepto", "category": "qcommerce",
@@ -257,7 +276,7 @@ _PLATFORM_REGISTRY: List[Dict[str, Any]] = [
 _PLATFORM_LABELS: Dict[str, str] = {p["key"]: p["label"] for p in _PLATFORM_REGISTRY}
 
 _BROWSER_PLATFORMS = frozenset(
-    {"bigbasket", "amazon", "swiggy", "toing", "zepto", "ajio", "nykaa",
+    {"bigbasket", "amazon", "swiggy", "toing", "uber", "zepto", "ajio", "nykaa",
      "blinkit", "jiomart", "dominos", "gosats", "plutos", "starexch",
      "shein", "oyo", "mantrimall", "brevistay", "crownit", "habityoga",
      "lenskart"}
@@ -278,6 +297,7 @@ SERVICE_ALIASES: Dict[str, str] = {
     "swiggy": "swiggy",
     "toing": "toing",
     "toing (via swiggy)": "toing",
+    "uber": "uber",
     "zepto": "zepto",
     "ajio": "ajio",
     "nykaa": "nykaa",
@@ -350,6 +370,20 @@ def _browser_hint_for(key: str) -> str:
             "vendored into PRO X yet — it needs WAF handling plus a saved "
             "Chrome profile. The generic probe must NOT be used for Zepto: "
             "its Continue step sends an OTP."
+        )
+    if key == "uber":
+        return (
+            "Uber needs setup: " + _BROWSER_HINT + " Uber has no silent "
+            "HTTP check — its phone-submit (auth.uber.com/v2/submit-form) "
+            "requires a solved Arkose challenge token, so the dedicated "
+            "engine opens https://auth.uber.com/v2/ in the browser, types "
+            "the number, presses Continue and reads the screen Uber lands "
+            "on (OTP screen = registered, 'couldn't find an account' = not "
+            "registered). The engine never reads or uses any OTP, but "
+            "pressing Continue is itself the step that sends Uber's own "
+            "sign-in SMS to a registered number, so only check numbers you "
+            "own or have permission to check. If Uber shows a security "
+            "challenge, the check reports UNKNOWN instead of guessing."
         )
     if key == "bigbasket":
         return (
@@ -516,8 +550,32 @@ def _needs_setup_result(key: str, mobile: str) -> Dict[str, Any]:
 _BROWSER_SEMAPHORE = asyncio.Semaphore(2)
 
 
-async def execute_check(platform: str, mobile: str) -> Dict[str, Any]:
-    """Check one number on one platform. Never raises for engine failure."""
+async def _run_with_timeout(fn, mobile: str, timeout: Optional[float]) -> Dict[str, Any]:
+    """Run one engine with a per-engine timeout.
+
+    The timeout covers only the engine run itself — never the wait for a
+    browser slot (see execute_check). A timeout answers TIMEOUT with a
+    clear message instead of raising, so one hung platform can never kill
+    a bulk scan.
+    """
+    if timeout is None:
+        return await _run_checker(fn, mobile)
+    try:
+        return await asyncio.wait_for(_run_checker(fn, mobile), timeout=timeout)
+    except asyncio.TimeoutError:
+        return {"status": "TIMEOUT", "mobile": mobile,
+                "error": f"Engine did not answer in {timeout:.0f}s"}
+
+
+async def execute_check(platform: str, mobile: str, timeout: Optional[float] = None) -> Dict[str, Any]:
+    """Check one number on one platform. Never raises for engine failure.
+
+    `timeout` (seconds) bounds a single engine run. Browser engines take
+    the browser slot FIRST and the timeout starts only then — before this
+    fix the timeout wrapped the semaphore wait, so queued browser checks
+    burned their whole timeout waiting for a slot and reported TIMEOUT
+    without ever running.
+    """
     key = str(platform or "").strip().lower()
     clean = normalize_mobile(mobile)
     t_start = time.perf_counter()
@@ -536,11 +594,11 @@ async def execute_check(platform: str, mobile: str) -> Dict[str, Any]:
         result = _needs_setup_result(key, clean)
     elif entry.get("engine_kind") == "browser":
         async with _BROWSER_SEMAPHORE:
-            result = await _run_checker(entry["engine_fn"], clean)
+            result = await _run_with_timeout(entry["engine_fn"], clean, timeout)
         if result.get("status") not in ("REGISTERED", "NOT_REGISTERED", "SUCCESS"):
             result.setdefault("setup_hint", _hint)
     else:
-        result = await _run_checker(entry["engine_fn"], clean)
+        result = await _run_with_timeout(entry["engine_fn"], clean, timeout)
         if result.get("status") not in ("REGISTERED", "NOT_REGISTERED", "SUCCESS"):
             result.setdefault("setup_hint", _hint)
     result["platform"] = key
@@ -552,35 +610,46 @@ async def execute_check(platform: str, mobile: str) -> Dict[str, Any]:
 async def check_all(mobile: str, timeout: float = 25.0) -> Dict[str, Any]:
     """Check one number against every platform in parallel.
 
-    Platforms that need setup answer immediately without being attempted; live
-    engines run concurrently with a per-platform timeout so one slow engine
-    can never hold up the rest.
+    Platforms that need setup answer immediately without being attempted
+    (execute_check handles that); live engines run concurrently with a
+    per-platform timeout so one slow engine can never hold up the rest.
+    There is also an overall scan deadline: if browser engines queue up
+    behind the 2-slot browser semaphore, the scan still returns on time
+    with TIMEOUT for the platforms that did not finish, instead of
+    running for minutes. The response shape is unchanged; unfinished
+    platforms are reported, never dropped.
     """
     clean = normalize_mobile(mobile)
     keys = [p["key"] for p in _PLATFORM_REGISTRY]
+    overall = min(120.0, max(30.0, float(timeout) * 2.0 + 10.0))
 
     async def _one(key: str) -> tuple[str, Dict[str, Any]]:
-        status, _ = platform_readiness(key)
-        if status != "active":
-            return key, _needs_setup_result(key, clean)
         started = time.perf_counter()
         try:
-            res = await asyncio.wait_for(execute_check(key, clean), timeout=timeout)
-        except asyncio.TimeoutError:
-            res = {
-                "status": "TIMEOUT",
-                "platform": key,
-                "mobile": clean,
-                "error": f"{_PLATFORM_LABELS.get(key, key)} did not answer in {timeout:.0f}s",
-            }
+            res = await execute_check(key, clean, timeout=timeout)
         except Exception as exc:  # never let one engine break the whole scan
             res = {"status": "ERROR", "platform": key, "mobile": clean,
                    "error": f"{type(exc).__name__}: {exc}"}
         res["latency_ms"] = round((time.perf_counter() - started) * 1000)
         return key, res
 
-    pairs = await asyncio.gather(*(_one(k) for k in keys))
-    platforms: Dict[str, Dict[str, Any]] = {k: v for k, v in pairs}
+    tasks = {k: asyncio.ensure_future(_one(k)) for k in keys}
+    _done, pending = await asyncio.wait(tasks.values(), timeout=overall)
+    for t in pending:
+        t.cancel()
+    platforms: Dict[str, Dict[str, Any]] = {}
+    for k, t in tasks.items():
+        if t in _done and not t.cancelled():
+            try:
+                _k, res = t.result()
+                platforms[k] = res
+            except Exception as exc:
+                platforms[k] = {"status": "ERROR", "platform": k, "mobile": clean,
+                                "error": f"{type(exc).__name__}: {exc}", "latency_ms": 0}
+        else:
+            platforms[k] = {"status": "TIMEOUT", "platform": k, "mobile": clean,
+                            "error": f"{_PLATFORM_LABELS.get(k, k)} did not finish within the {overall:.0f}s scan deadline",
+                            "latency_ms": round(overall * 1000)}
     summary = {"checked": len(platforms), "registered": 0, "fresh": 0, "errors": 0, "needs_setup": 0}
     for res in platforms.values():
         st = str(res.get("status", "UNKNOWN")).upper()
@@ -592,4 +661,5 @@ async def check_all(mobile: str, timeout: float = 25.0) -> Dict[str, Any]:
             summary["fresh"] += 1
         else:
             summary["errors"] += 1
-    return {"phone": clean, "summary": summary, "platforms": platforms}
+    return {"phone": clean, "summary": summary, "platforms": platforms,
+            "overall_timeout_s": overall}
