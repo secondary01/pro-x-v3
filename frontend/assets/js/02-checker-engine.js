@@ -14,9 +14,8 @@
  });
  let serviceNames=['Flipkart','Meesho','Myntra','Zomato','BigBasket','Amazon','Swiggy','Toing (via Swiggy)','Zepto','AJIO','Nykaa','Blinkit','JioMart',"Domino's",'Gosats','Plutos','Starexch','Shein','Oyo','Mantrimall','Brevistay','CrownIt','HabitYoga','Lenskart','Operator'];
  // Live/needs-setup status per service label, filled by loadApiServices from /api/nex/platforms.
- let serviceStatusByLabel={},serviceHintByLabel={},platformLabelByKey={};
- let selectedService='';
- let checkAllRunning=false;
+ let serviceStatusByLabel={},serviceHintByLabel={};
+ const selectedServices={manual:'',service:''};
 
  // --- Persistent Saved Checker Results Store (localStorage + Server checker_results.json + SQLite) ---
  let savedByService={};
@@ -94,22 +93,20 @@
  };
 
  const startServiceLoading=async(service,grid)=>{
-   // Single unified checker: one number input, result shows right here.
-   const input=document.getElementById('ck-number');
+   const serviceMode=grid?.dataset.serviceGrid==='service';
+   const input=document.getElementById(serviceMode?'ck-service-number':'ck-number');
    const raw=(input?.value||'').trim();
    const number=raw.replace(/\D/g,'').slice(-10);
-   const msg=document.getElementById('ck-msg');
    if(!/^[6-9]\d{9}$/.test(number)){
-     if(msg){msg.textContent='Enter a valid 10-digit number first.';msg.style.color='#fca5a5';msg.style.display='block';}
+     const msg=document.getElementById(serviceMode?'ck-service-msg':'ck-manual-msg');
+     msg.textContent='Enter a valid 10-digit number first.';
+     msg.style.color='#fca5a5';msg.style.display='block';
+     document.querySelectorAll('.ck-tabs button').forEach(x=>x.classList.toggle('active',x.dataset.view===(serviceMode?'service':'manual')));
+     document.querySelectorAll('.ck-view').forEach(x=>x.classList.toggle('active',x.id===(serviceMode?'ck-service':'ck-manual')));
      input?.focus();return;
    }
-   if(msg)msg.style.display='none';
-   const checkBtn=document.getElementById('ck-check-btn');
-   const checkAllBtn=document.getElementById('ck-check-all-btn');
-   if(checkBtn)checkBtn.disabled=true;
-   if(checkAllBtn)checkAllBtn.disabled=true;
    const loadingBox=document.getElementById('ck-loading');
-   const targetGrid=grid||document.querySelector('[data-service-grid="number"]');
+   const targetGrid=grid||document.querySelector('[data-service-grid="manual"]');
    if(targetGrid){targetGrid.style.display='none';targetGrid.insertAdjacentElement('afterend',loadingBox);}
    loadingBox.style.display='';loadingBox.classList.add('show');
    const title=document.getElementById('ck-loading-title');
@@ -128,6 +125,8 @@
      if(!response.ok)throw new Error(data.detail||('API request failed · HTTP '+response.status));
      const verdict=String(data.verdict||'UNKNOWN').toUpperCase();
      showCheckResult(service,number,data);
+     // Service tab: show the result right here in this tab (no redirect to Manual).
+     if(serviceMode){const sMsg=document.getElementById('ck-service-msg');if(sMsg){const st=verdict==='ACTIVE'?'✓ USED':(verdict==='EMPTY'?'★ FRESH':'? '+verdict);sMsg.textContent=st+' — '+service+': +91 '+number+(data.detail?' · '+String(data.detail):'');sMsg.style.color=verdict==='ACTIVE'?'#4ade80':(verdict==='EMPTY'?'#fbbf24':'#c4c4cc');sMsg.style.display='block';}}
      title.textContent=service+' · '+verdict+(data.cached?' (Saved ✓)':'');
      // NexChecker: surface the setup hint when a platform cannot answer yet.
      status.textContent=(data.detail?String(data.detail)+' · ':'')+'Operator: '+(data.operator||'—')+' · Registered: '+String(data.is_registered??'—')+' · In database: '+String(data.in_database??'—');
@@ -140,13 +139,10 @@
    }catch(error){
      title.textContent='Check failed';
      status.textContent=String(error?.message||error);
-     if(msg){msg.textContent='API error: '+String(error?.message||error);msg.style.display='block';}
+     const note=document.getElementById(serviceMode?'ck-service-msg':'ck-manual-msg');note.textContent='API error: '+String(error?.message||error);note.style.color='#fca5a5';note.style.display='block';
      status.style.color='#fca5a5';
      if(spinner)spinner.style.display='none';
      back.style.display='inline-block';
-   }finally{
-     if(checkBtn)checkBtn.disabled=false;
-     if(checkAllBtn)checkAllBtn.disabled=false;
    }
  };
 
@@ -156,86 +152,20 @@
    const tile=document.createElement('button');tile.type='button';tile.className='ck-service-tile';tile.dataset.service=name;tile.dataset.initial=String(name).trim().charAt(0).toUpperCase();tile.style.setProperty('--tile-color',tileColors[Math.abs([...name].reduce((a,c)=>a+c.charCodeAt(0),0))%tileColors.length]);tile.append(document.createTextNode(name.toLowerCase()));
    const _st=serviceStatusByLabel[name];tile.title=_st==='active'?name+' — live now':(_st?name+' — needs setup':'');
    tile.addEventListener('click',()=>{
-     selectedService=name;
+     selectedServices[grid.dataset.serviceGrid]=name;
      grid.querySelectorAll('.ck-service-tile').forEach(x=>x.classList.toggle('selected',x===tile));
+     if(grid.dataset.serviceGrid==='service'){document.getElementById('ck-service-choice').textContent='Selected: '+name;return;}
      startServiceLoading(name,grid);
    });
    return tile;
  };
  document.querySelectorAll('[data-service-grid]').forEach(grid=>{serviceNames.forEach(name=>grid.append(makeServiceTile(grid,name)));});
- document.getElementById('ck-check-btn')?.addEventListener('click',()=>{
-   const grid=document.querySelector('[data-service-grid="number"]');
-   if(!selectedService){const m=document.getElementById('ck-msg');if(m){m.textContent='Pehle koi service chuno — neeche se kisi tile pe tap karo.';m.style.color='#fca5a5';m.style.display='block';}return;}
-   startServiceLoading(selectedService,grid);
+ document.getElementById('ck-service-run')?.addEventListener('click',()=>{
+   const service=selectedServices.service;
+   const grid=document.querySelector('[data-service-grid="service"]');
+   if(!service){document.getElementById('ck-service-msg').textContent='Select a service first.';document.getElementById('ck-service-msg').style.display='block';return;}
+   startServiceLoading(service,grid);
  });
-
- // Check All: one number against every live platform, real results listed
- // below with the reason when a platform cannot answer (no fake verdicts).
- const runCheckAll=async()=>{
-   const input=document.getElementById('ck-number');
-   const raw=(input?.value||'').trim();
-   const number=raw.replace(/\D/g,'').slice(-10);
-   const msg=document.getElementById('ck-msg');
-   const host=document.getElementById('ck-all-results');
-   if(!/^[6-9]\d{9}$/.test(number)){
-     if(msg){msg.textContent='Enter a valid 10-digit number first.';msg.style.color='#fca5a5';msg.style.display='block';}
-     input?.focus();return;
-   }
-   if(msg)msg.style.display='none';
-   if(checkAllRunning)return;
-   checkAllRunning=true;
-   const checkBtn=document.getElementById('ck-check-btn');
-   const checkAllBtn=document.getElementById('ck-check-all-btn');
-   if(checkBtn)checkBtn.disabled=true;
-   if(checkAllBtn){checkAllBtn.disabled=true;checkAllBtn.textContent='Checking all services…';}
-   if(host)host.innerHTML='<div class="ck-note">Sab live services pe check ho raha hai…</div>';
-   try{
-     const response=await window.__proxApi.nexCheckAll(number);
-     let data={};try{data=await response.json();}catch{}
-     if(!response.ok)throw new Error(data.detail||('API request failed · HTTP '+response.status));
-     renderCheckAllResults(number,data);
-   }catch(error){
-     if(host)host.innerHTML='';
-     if(msg){msg.textContent='Check All failed: '+String(error?.message||error);msg.style.color='#fca5a5';msg.style.display='block';}
-   }finally{
-     checkAllRunning=false;
-     if(checkBtn)checkBtn.disabled=false;
-     if(checkAllBtn){checkAllBtn.disabled=false;checkAllBtn.textContent='Check All Services';}
-   }
- };
-
- const renderCheckAllResults=(number,data)=>{
-   const host=document.getElementById('ck-all-results');if(!host)return;
-   host.innerHTML='';
-   const plats=data.platforms||{};
-   const summary=data.summary||{};
-   const head=document.createElement('div');
-   head.className='ck-note';
-   head.textContent='+91 '+number+' · '+(summary.registered||0)+' Used · '+(summary.fresh||0)+' Fresh · '+(summary.needs_setup||0)+' needs setup · '+(summary.errors||0)+' no answer';
-   head.style.color='#e5e7eb';
-   host.append(head);
-   const keys=Object.keys(plats);
-   if(!keys.length){const n=document.createElement('div');n.className='ck-note';n.textContent='No platform results returned.';host.append(n);return;}
-   keys.forEach(key=>{
-     const res=plats[key]||{};
-     const st=String(res.status||'UNKNOWN').toUpperCase();
-     const label=platformLabelByKey[key]||key;
-     let state='',cls='unknown',txt='? NO ANSWER';
-     if(res.registered===true||st==='REGISTERED'){state='USED';cls='used';txt='✓ USED';}
-     else if(res.fresh===true||st==='NOT_REGISTERED'){state='FRESH';cls='fresh';txt='★ FRESH';}
-     else if(st==='NEEDS_SETUP'){txt='SETUP NEEDED';}
-     const row=document.createElement('div');
-     row.className='ck-all-row';
-     const name=document.createElement('div');name.className='ck-all-name';name.textContent=label;
-     const chip=document.createElement('div');chip.className='ck-all-chip '+cls;chip.textContent=txt;
-     row.append(name,chip);
-     const reason=res.error||res.setup_hint||res.detail||'';
-     if(reason){const det=document.createElement('div');det.className='ck-all-detail';det.textContent=reason;row.append(det);}
-     host.append(row);
-     if(state==='USED'||state==='FRESH')recordSavedResult(label,number,state,res.operator||'',st==='REGISTERED'?'ACTIVE':(st==='NOT_REGISTERED'?'EMPTY':''));
-   });
- };
- document.getElementById('ck-check-all-btn')?.addEventListener('click',()=>runCheckAll());
 
  const recentChecks=[];
  const serviceColor=name=>tileColors[Math.abs([...String(name)].reduce((a,c)=>a+c.charCodeAt(0),0))%tileColors.length];
@@ -253,7 +183,7 @@
  const updatePhoneValidity=()=>{const input=document.getElementById('ck-number');const digits=(input.value||'').replace(/\D/g,'').slice(-10);if(input.value!==digits)input.value=digits;document.getElementById('ck-phone-valid').style.display=/^[6-9]\d{9}$/.test(digits)?'inline':'none';};
  document.getElementById('ck-number').addEventListener('input',updatePhoneValidity);
  document.getElementById('ck-clear').addEventListener('click',()=>{document.getElementById('ck-number').value='';updatePhoneValidity();document.getElementById('ck-number').focus();});
- document.getElementById('ck-paste').addEventListener('click',async()=>{const input=document.getElementById('ck-number');try{const value=await navigator.clipboard.readText();input.value=value.replace(/\D/g,'').slice(-10);updatePhoneValidity();}catch{document.getElementById('ck-msg').textContent='Clipboard permission unavailable. Long-press the field and choose Paste.';document.getElementById('ck-msg').style.display='block';}});
+ document.getElementById('ck-paste').addEventListener('click',async()=>{const input=document.getElementById('ck-number');try{const value=await navigator.clipboard.readText();input.value=value.replace(/\D/g,'').slice(-10);updatePhoneValidity();}catch{document.getElementById('ck-manual-msg').textContent='Clipboard permission unavailable. Long-press the field and choose Paste.';document.getElementById('ck-manual-msg').style.display='block';}});
  const showCheckResult=(service,number,data)=>{
    const card=document.getElementById('ck-result-card');const name=document.getElementById('ck-result-name');const phone=document.getElementById('ck-result-number');const detail=document.getElementById('ck-result-detail');const status=document.getElementById('ck-result-status');const icon=document.getElementById('ck-result-icon');
    const hasReg=typeof data.is_registered==='boolean';const hasDb=typeof data.in_database==='boolean';
@@ -287,7 +217,7 @@
    if(plats){
      labels=plats.map(p=>String(p.label||p.key||'').trim()).filter(Boolean);
      serviceStatusByLabel={};serviceHintByLabel={};
-     plats.forEach(p=>{const l=String(p.label||p.key||'').trim();serviceStatusByLabel[l]=p.status||'';serviceHintByLabel[l]=p.setup_hint||'';if(p.key)platformLabelByKey[p.key]=l;});
+     plats.forEach(p=>{const l=String(p.label||p.key||'').trim();serviceStatusByLabel[l]=p.status||'';serviceHintByLabel[l]=p.setup_hint||'';});
    }else{
      try{
        const r=await window.__proxApi.getServices();
@@ -296,7 +226,7 @@
        const list=Array.isArray(d)?d:(Array.isArray(d.services)?d.services:Array.isArray(d.data)?d.data:[]);
        labels=list.map(x=>typeof x==='string'?x:(x?.name||x?.service||'')).map(x=>String(x).trim()).filter(Boolean);
      }catch(error){
-       const note=document.getElementById('ck-msg');
+       const note=document.getElementById('ck-manual-msg');
        if(note){note.textContent='Service list could not be loaded: '+String(error?.message||error)+'. Showing the built-in list.';note.style.display='block';}
        const host=document.getElementById('ck-auto-service-grid');
        if(host&&!host.querySelector('button')){
@@ -315,7 +245,7 @@
      grid.innerHTML='';
      serviceNames.forEach(name=>grid.append(makeServiceTile(grid,name)));
    });
-   const note=document.getElementById('ck-msg');
+   const note=document.getElementById('ck-manual-msg');
    if(note)note.style.display='none';
  };
 
@@ -759,9 +689,18 @@
 
  document.getElementById('checker-close').addEventListener('click',close);
  overlay.addEventListener('click',e=>{if(e.target===overlay)close()});
+ document.querySelectorAll('.ck-tabs button').forEach(b=>b.addEventListener('click',()=>{
+   document.querySelectorAll('.ck-tabs button').forEach(x=>x.classList.toggle('active',x===b));
+   document.querySelectorAll('.ck-view').forEach(x=>x.classList.toggle('active',x.id==='ck-'+b.dataset.view));
+   if(b.dataset.view==='auto'){
+     hydrateSavedCheckerResults().then(()=>{
+       refreshAutoDeviceListFromPanel();
+       renderAutoDevices();
+     });
+   }
+ }));
 
-
- document.getElementById('ck-loading-back').addEventListener('click',()=>{const box=document.getElementById('ck-loading');box.classList.remove('show');box.style.display='none';const grid=document.querySelector('[data-service-grid="number"]');if(grid){grid.style.display='grid';grid.insertAdjacentElement('afterend',box);}box.style.display='';document.getElementById('ck-loading-back').style.display='none';});
+ document.getElementById('ck-loading-back').addEventListener('click',()=>{const box=document.getElementById('ck-loading');box.classList.remove('show');box.style.display='none';const activeView=document.querySelector('.ck-view.active');const grid=activeView?.querySelector('[data-service-grid]')||document.querySelector('[data-service-grid="manual"]');if(grid){grid.style.display='grid';grid.insertAdjacentElement('afterend',box);}box.style.display='';document.getElementById('ck-loading-back').style.display='none';});
  // Hide the old Card / UPI / Bank quick actions without changing unrelated controls.
  const hideOld=()=>{document.querySelectorAll('button,[role="button"]').forEach(el=>{if(el.id==='checker-launch')return;const t=(el.innerText||el.textContent||'').trim().replace(/\s+/g,' ');if(/^(Card|Cards|Bank|Banks)(\s*\(\d+\))?$/.test(t)){el.style.display='none';}})};
  hideOld();new MutationObserver(hideOld).observe(document.getElementById('root')||document.body,{childList:true,subtree:true});
