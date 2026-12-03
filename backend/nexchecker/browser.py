@@ -89,6 +89,8 @@ class BrowserUnavailable(RuntimeError):
         text = self.message
         if self.hint and self.hint not in text:
             text = f"{text} ({self.hint})"
+        if self.errors:
+            text = f"{text} [tried: {'; '.join(self.errors)}]"
         return text
 
 
@@ -245,23 +247,45 @@ def _looks_like_missing_browser(error: BaseException) -> bool:
     )
 
 
+def _with_playwright_path(ws_url: str) -> str:
+    """Insert the /chromium/playwright path for Playwright's native protocol.
+
+    Browserless's default endpoint speaks CDP; its native Playwright
+    endpoint is the same host with a /chromium/playwright path. A URL that
+    already carries a path is left alone.
+    """
+    from urllib.parse import urlsplit, urlunsplit
+
+    parts = urlsplit(ws_url)
+    if parts.path not in ("", "/"):
+        return ws_url
+    return urlunsplit((parts.scheme, parts.netloc, "/chromium/playwright", parts.query, parts.fragment))
+
+
 async def _connect_remote(playwright, ws_url: str):
-    """Connect to the remote browser. Tries a Playwright browser-server
-    WebSocket first, then a Chrome DevTools (CDP) endpoint."""
+    """Connect to the remote browser.
+
+    A bare WebSocket URL (e.g. Browserless wss://host?token=...) speaks
+    CDP by default, so connect_over_cdp() takes that URL directly — never
+    convert it to http:// (that breaks the CDP handshake). Playwright's
+    own server protocol (connect()) needs a /chromium/playwright path, so
+    that variant is tried second. An http(s):// URL is a self-hosted CDP
+    endpoint and goes straight to connect_over_cdp().
+    """
     errors: List[str] = []
     if ws_url.startswith(("ws://", "wss://")):
         try:
-            browser = await playwright.chromium.connect(ws_url)
-            return browser, "remote (playwright ws)"
-        except Exception as exc:
-            errors.append(f"playwright ws: {type(exc).__name__}: {str(exc)[:200]}")
-        # Fall back to CDP: ws://host:port -> http://host:port
-        cdp_url = "http://" + ws_url.split("://", 1)[1]
-        try:
-            browser = await playwright.chromium.connect_over_cdp(cdp_url)
+            browser = await playwright.chromium.connect_over_cdp(ws_url)
             return browser, "remote (cdp)"
         except Exception as exc:
             errors.append(f"cdp: {type(exc).__name__}: {str(exc)[:200]}")
+        native_url = _with_playwright_path(ws_url)
+        if native_url != ws_url:
+            try:
+                browser = await playwright.chromium.connect(native_url)
+                return browser, "remote (playwright ws)"
+            except Exception as exc:
+                errors.append(f"playwright ws: {type(exc).__name__}: {str(exc)[:200]}")
     else:  # http(s):// — treat as a CDP endpoint
         try:
             browser = await playwright.chromium.connect_over_cdp(ws_url)
