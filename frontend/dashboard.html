@@ -22,8 +22,7 @@
 <button id="checker-launch" type="button">⌕ &nbsp;Checker</button>
 <div id="checker-overlay" role="dialog" aria-modal="true" aria-label="Checker">
  <div id="checker-panel"><button class="ck-close" id="checker-close" aria-label="Close">×</button><h2>Checker</h2><div class="sub">Choose how you want to check</div>
-  <div class="ck-tabs"><button class="active" data-view="manual">Manual Check</button><button data-view="auto">Auto Check</button><button data-view="service">Service Check</button></div>
-  <section class="ck-view active" id="ck-manual">
+  <section id="ck-number-check">
    <label class="ck-label" for="ck-number">Mobile number</label>
    <div class="ck-phone-wrap">
     <span class="ck-phone-prefix">+91</span>
@@ -39,12 +38,17 @@
     <div class="ck-result-copy"><div class="ck-result-name" id="ck-result-name">Service</div><div class="ck-result-number" id="ck-result-number">+91 —</div><div class="ck-result-detail" id="ck-result-detail">Waiting for result</div></div>
     <div class="ck-result-status" id="ck-result-status">CHECKING</div>
    </div>
-   <div class="ck-recent-wrap"><div class="ck-recent-title">RECENT</div><div class="ck-recent-list" id="ck-recent-list"><span class="ck-note">Your recent checks will appear here.</span></div></div>
+   <div class="ck-note" id="ck-msg" style="display:none"></div>
    <div class="ck-manual-heading">Kiska check karna hai?</div>
-   <div class="ck-service-grid" data-service-grid="manual"></div>
-   <div class="ck-note" id="ck-manual-msg" style="display:none"></div>
+   <div class="ck-service-grid" data-service-grid="number"></div>
+   <button class="ck-action" id="ck-check-btn" type="button" style="width:100%;margin-top:10px">✓ Check</button>
+   <button class="ck-action ck-action-secondary" id="ck-check-all-btn" type="button" style="width:100%;margin-top:8px">Check All Services</button>
+   <div class="ck-note">Check All saari live services pe ek saath check karta hai. Browser wali services me thoda time lag sakta hai.</div>
+   <div id="ck-all-results"></div>
+   <div class="ck-recent-wrap"><div class="ck-recent-title">RECENT</div><div class="ck-recent-list" id="ck-recent-list"><span class="ck-note">Your recent checks will appear here.</span></div></div>
   </section>
-  <section class="ck-view" id="ck-auto">
+  <div class="ck-divider"></div>
+  <section id="ck-auto">
    <div class="ck-label">Firebase Auto Check · All connected devices</div>
    <div class="ck-auto-service-head">
     <div class="ck-auto-subtitle">Select service to check on every device</div>
@@ -55,15 +59,6 @@
    <div id="ck-auto-stats" class="ck-auto-stats"></div>
    <div id="ck-device-list" class="ck-device-list"></div>
    <div class="ck-note" id="ck-device-note">Each device is listed dynamically from connected Firebase databases. A green ✓ means registered; a red × means fresh, based on the API response.</div>
-  </section>
-  <section class="ck-view" id="ck-service">
-   <label class="ck-label" for="ck-service-number">Mobile number</label>
-   <input id="ck-service-number" class="ck-number" type="tel" inputmode="numeric" maxlength="14" placeholder="Enter 10-digit mobile number"/>
-   <label class="ck-label">Select service</label>
-   <div class="ck-service-grid" data-service-grid="service"></div>
-   <div class="ck-note" id="ck-service-choice">Choose a service from the tiles above.</div>
-   <div class="ck-note" id="ck-service-msg" style="display:none"></div>
-   <button class="ck-action" id="ck-service-run" type="button" style="width:100%;margin-top:10px">Run Service Check</button>
   </section>
   <div class="ck-loading-box" id="ck-loading" role="status" aria-live="polite"><div class="ck-spinner" aria-hidden="true"></div><div class="ck-loading-copy"><h3 id="ck-loading-title">Checking…</h3><div id="ck-loading-meta" class="ck-note"></div><div id="ck-loading-status" class="ck-note">Please wait</div></div><button class="ck-close" id="ck-loading-back" type="button" aria-label="Dismiss" style="margin-left:auto;display:none">×</button></div>
  </div>
