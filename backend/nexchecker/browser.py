@@ -175,10 +175,15 @@ def local_browser_present() -> bool:
 
 
 def browser_available() -> bool:
-    """True when a browser engine can be started: remote endpoint configured
-    or a local browser present. A configured remote endpoint counts as
-    available here — if it is actually down, the check itself fails with the
-    real connection error instead of a fake verdict."""
+    """True when a browser engine can be started: the Playwright package is
+    installed AND (a remote endpoint is configured or a local browser is
+    present). Every launch path goes through Playwright, so without the
+    package no engine can start — reporting available then would be a fake
+    verdict. A configured remote endpoint counts as available here — if it
+    is actually down, the check itself fails with the real connection error
+    instead of a fake verdict."""
+    if not _playwright_package_installed():
+        return False
     if remote_browser_url():
         return True
     return local_browser_present()
