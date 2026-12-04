@@ -2,7 +2,7 @@ services:
   - type: web
     name: prox-panel-v3
     runtime: python
-    buildCommand: pip install -r requirements.txt
+    buildCommand: pip install -r requirements.txt && playwright install chromium --with-deps
     startCommand: sh render_start.sh
     healthCheckPath: /api/health
     envVars:
