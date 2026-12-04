@@ -212,6 +212,37 @@ _OTP_TEXT = (
     "enter the otp",
 )
 
+# Markers that the page is a bot/human-verification challenge, not a
+# sign-in form. Checked when no mobile field is found, so the result can
+# say "challenge" instead of the vague "form not found".
+_CHALLENGE_MARKERS = (
+    "captcha",
+    "verify you are human",
+    "verify you're human",
+    "are you a robot",
+    "are you human",
+    "security check",
+    "unusual traffic",
+    "verify your identity",
+    "confirm you are human",
+    "bot detection",
+    "automated access",
+)
+
+# Buttons that open a login sheet on a home page. "Continue" / "Proceed" /
+# "Next" are deliberately NOT here: on a home page they are meaningless
+# (or navigate elsewhere) — they belong after the number is typed.
+_SHEET_OPEN_SELECTORS = [
+    "button:has-text('Login')",
+    "button:has-text('Log in')",
+    "button:has-text('Sign in')",
+    "button:has-text('Sign In')",
+    "a:has-text('Log in')",
+    "a:has-text('Login')",
+    "button:has-text('Sign up')",
+    "button:has-text('Get Started')",
+]
+
 
 def normalize_mobile(mobile: str) -> str:
     digits = "".join(c for c in str(mobile) if c.isdigit())
@@ -302,6 +333,24 @@ async def _find_mobile_input(page):
     return None
 
 
+async def _wait_for_mobile_input(page, timeout_ms: int = 10000):
+    """Poll for a visible mobile field. Heavy React/Next sign-in pages
+    render the form seconds after domcontentloaded, so a single instant
+    scan misses it — the dedicated Uber engine waits the same way, which
+    is why it answers while the generic probe reported 'form not found'."""
+    import asyncio as _asyncio
+
+    loop = _asyncio.get_running_loop()
+    deadline = loop.time() + timeout_ms / 1000.0
+    while True:
+        field = await _find_mobile_input(page)
+        if field is not None:
+            return field
+        if loop.time() >= deadline:
+            return None
+        await _asyncio.sleep(0.5)
+
+
 async def _click_continue(page) -> bool:
     """Click a neutral Continue/Login button. Buttons whose text asks for
     an OTP are never in the selector list, so they are never clicked."""
@@ -390,23 +439,48 @@ async def check_service(key: str, mobile: str, headless: bool = True) -> Dict[st
                     await page.goto(service["home"], wait_until="domcontentloaded", timeout=45000)
                 except Exception:
                     pass
-            await page.wait_for_timeout(2500)
-
-            field = await _find_mobile_input(page)
+            # Poll for the form: heavy sign-in pages render it seconds
+            # after domcontentloaded, so a single instant scan misses it.
+            field = await _wait_for_mobile_input(page, timeout_ms=10000)
             if field is None:
-                # Many home pages open the number sheet from a "Login" button.
-                await _click_continue(page)
-                await page.wait_for_timeout(1800)
-                field = await _find_mobile_input(page)
+                # Many home pages open the number sheet from a Login
+                # button. Try each login trigger in turn and re-scan
+                # after each click — the first matching button is not
+                # always the one that opens the sheet.
+                for selector in _SHEET_OPEN_SELECTORS:
+                    try:
+                        btn = page.locator(selector).first
+                        if await btn.count() > 0 and await btn.is_visible():
+                            await btn.click(timeout=3000)
+                            field = await _wait_for_mobile_input(page, timeout_ms=4000)
+                            if field is not None:
+                                break
+                    except Exception:
+                        continue
 
             if field is None:
+                try:
+                    page_text = (await page.content()).lower()
+                except Exception:
+                    page_text = ""
+                if any(m in page_text for m in _CHALLENGE_MARKERS):
+                    return {
+                        "status": "UNKNOWN",
+                        "mobile": number,
+                        "service": key,
+                        "via": "bot_challenge",
+                        "error": (
+                            f"{label} showed a bot/human-verification challenge, "
+                            "so the sign-in form never appeared. Try again later."
+                        ),
+                    }
                 return {
                     "status": "UNKNOWN",
                     "mobile": number,
                     "service": key,
                     "via": "no_form",
                     "error": (
-                        f"{label}: sign-in form not found (layout changed or bot challenge). "
+                        f"{label}: sign-in form not found (layout changed). "
                         "Try again later."
                     ),
                 }
