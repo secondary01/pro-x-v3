@@ -194,6 +194,41 @@ async def check_uber(mobile: str) -> Dict[str, Any]:
                     )
                 except Exception:
                     pass
+                # Uber shows a bot-verification page ("Just a moment...",
+                # "Performing security verification") on flagged datacenter
+                # IPs instead of the login form — name it honestly instead
+                # of blaming a changed login page.
+                haystack = (
+                    str(page_state.get("page_title", ""))
+                    + " "
+                    + str(page_state.get("page_text", ""))
+                ).lower()
+                if any(
+                    marker in haystack
+                    for marker in (
+                        "just a moment",
+                        "security verification",
+                        "verify you are human",
+                        "verify you're human",
+                        "are you a robot",
+                        "captcha",
+                        "not a bot",
+                        "malicious bots",
+                        "security check",
+                    )
+                ):
+                    await browser.close()
+                    return {
+                        "status": "UNKNOWN",
+                        "mobile": mobile,
+                        "service": "uber",
+                        "via": "bot_challenge",
+                        "error": (
+                            "Uber showed a bot/human-verification challenge, "
+                            "so the sign-in form never appeared. Try again later."
+                        ),
+                        **page_state,
+                    }
                 await browser.close()
                 return {
                     "status": "UNKNOWN",
