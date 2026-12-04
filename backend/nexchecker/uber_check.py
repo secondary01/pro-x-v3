@@ -153,7 +153,9 @@ async def check_uber(mobile: str) -> Dict[str, Any]:
 
         try:
             await page.goto(LOGIN_URL, wait_until="domcontentloaded", timeout=30000)
-            await page.wait_for_timeout(2500)
+            # Local Chromium on Render free renders slowly (AJIO took 76s
+            # vs 40s on Browserless), so give the login form more time.
+            await page.wait_for_timeout(5000)
 
             # The phone field on auth.uber.com is a tel input. Try the
             # specific selectors first, then fall back to any visible
@@ -168,12 +170,30 @@ async def check_uber(mobile: str) -> Dict[str, Any]:
             ):
                 try:
                     loc = page.locator(selector).first
-                    await loc.wait_for(state="visible", timeout=5000)
+                    await loc.wait_for(state="visible", timeout=8000)
                     phone_input = loc
                     break
                 except Exception:
                     continue
             if phone_input is None:
+                # Capture what page actually loaded — on a slow instance
+                # the field may render late, or a challenge/block page may
+                # have replaced the login form entirely.
+                page_state = {}
+                try:
+                    page_state["page_title"] = await page.title()
+                except Exception:
+                    pass
+                try:
+                    page_state["page_url"] = page.url
+                except Exception:
+                    pass
+                try:
+                    page_state["page_text"] = await page.evaluate(
+                        "() => (document.body ? document.body.innerText : '').slice(0, 300)"
+                    )
+                except Exception:
+                    pass
                 await browser.close()
                 return {
                     "status": "UNKNOWN",
@@ -181,6 +201,7 @@ async def check_uber(mobile: str) -> Dict[str, Any]:
                     "service": "uber",
                     "error": "Could not find Uber's phone field — Uber may "
                     "have changed its login page.",
+                    **page_state,
                 }
 
             await phone_input.click()
