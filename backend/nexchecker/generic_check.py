@@ -442,11 +442,12 @@ async def check_service(key: str, mobile: str, headless: bool = True) -> Dict[st
             # Poll for the form: heavy sign-in pages render it seconds
             # after domcontentloaded, so a single instant scan misses it.
             field = await _wait_for_mobile_input(page, timeout_ms=10000)
-            if field is None:
-                # Many home pages open the number sheet from a Login
+            if field is None and service["login"] == service["home"]:
+                # Home-page services open the number sheet from a Login
                 # button. Try each login trigger in turn and re-scan
                 # after each click — the first matching button is not
-                # always the one that opens the sheet.
+                # always the one that opens the sheet. Dedicated login
+                # pages skip this: the form should already be there.
                 for selector in _SHEET_OPEN_SELECTORS:
                     try:
                         btn = page.locator(selector).first
@@ -459,11 +460,28 @@ async def check_service(key: str, mobile: str, headless: bool = True) -> Dict[st
                         continue
 
             if field is None:
+                # Capture what the page actually shows, so a "form not
+                # found" can be diagnosed from evidence instead of
+                # guessed at on the next round.
+                diag: Dict[str, Any] = {}
                 try:
-                    page_text = (await page.content()).lower()
+                    diag["page_title"] = await page.title()
                 except Exception:
-                    page_text = ""
-                if any(m in page_text for m in _CHALLENGE_MARKERS):
+                    pass
+                try:
+                    diag["page_url"] = page.url
+                except Exception:
+                    pass
+                try:
+                    body_text = await page.inner_text("body")
+                    diag["page_text"] = " ".join(body_text.split())[:300]
+                except Exception:
+                    pass
+                try:
+                    page_html = (await page.content()).lower()
+                except Exception:
+                    page_html = ""
+                if any(m in page_html for m in _CHALLENGE_MARKERS):
                     return {
                         "status": "UNKNOWN",
                         "mobile": number,
@@ -473,6 +491,7 @@ async def check_service(key: str, mobile: str, headless: bool = True) -> Dict[st
                             f"{label} showed a bot/human-verification challenge, "
                             "so the sign-in form never appeared. Try again later."
                         ),
+                        **diag,
                     }
                 return {
                     "status": "UNKNOWN",
@@ -483,6 +502,7 @@ async def check_service(key: str, mobile: str, headless: bool = True) -> Dict[st
                         f"{label}: sign-in form not found (layout changed). "
                         "Try again later."
                     ),
+                    **diag,
                 }
 
             try:
