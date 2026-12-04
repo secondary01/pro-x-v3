@@ -205,11 +205,14 @@ _PLATFORM_REGISTRY: List[Dict[str, Any]] = [
         "mechanism": "Shared browser engine: types the number on the Domino's sign-in page and reads the JSON the site returns.",
     },
     # Old Speed Check services with no NexChecker engine — generic probe.
+    # Gosats has no web sign-in at all (verified 2026-12-04): login is
+    # app-only, the site only points to downloading the app. It stays in
+    # the registry so the panel can explain that, but it is never probed.
     {
         "key": "gosats", "label": "Gosats", "category": "travel",
         "engine_kind": "browser",
         "engine_fn": _generic_fn("gosats"),
-        "mechanism": "Generic browser probe on gosats.io sign-in. No dedicated engine existed; the probe reads the site's own registered/new-user answer.",
+        "mechanism": "No web check: GoSats login is app-only (gosats.io has no web sign-in or mobile field).",
     },
     {
         "key": "plutos", "label": "Plutos", "category": "finance",
@@ -458,6 +461,13 @@ def platform_readiness(key: str) -> tuple[str, str]:
             "needs_setup",
             "Myntra needs setup: set MYNTRA_API_TOKEN (from your NexChecker setup) "
             "in Render Environment and redeploy.",
+        )
+    if key == "gosats":
+        return (
+            "needs_setup",
+            "Gosats needs setup: GoSats login is app-only — the website has "
+            "no web sign-in or mobile-number field (it only points to "
+            "downloading the app), so no web check can answer it.",
         )
     if key == "zomato":
         if _zomato_backend_configured():

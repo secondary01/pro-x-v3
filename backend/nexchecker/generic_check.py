@@ -72,7 +72,11 @@ SERVICES: Dict[str, Dict[str, str]] = {
         "label": "Domino's",
         "category": "food",
         "home": "https://www.dominos.co.in/",
-        "login": "https://www.dominos.co.in/",
+        # The home page has no login control at all; "ORDER ONLINE NOW"
+        # navigates to this dedicated login page (verified 2026-12-04).
+        # Its only submit button is "Send OTP", which the checker never
+        # presses — see _click_continue / the otp_only result.
+        "login": "https://pizzaonline.dominos.co.in/postorder-ui/login",
     },
     "zomato": {
         "label": "Zomato",
@@ -351,15 +355,34 @@ async def _wait_for_mobile_input(page, timeout_ms: int = 10000):
         await _asyncio.sleep(0.5)
 
 
-async def _click_continue(page) -> bool:
+async def _click_continue(page):
     """Click a neutral Continue/Login button. Buttons whose text asks for
-    an OTP are never in the selector list, so they are never clicked."""
+    an OTP are never in the selector list, so they are never clicked.
+    Returns True when a button was clicked or Enter was pressed, the
+    string "otp_only" when the only submit control asks for an OTP
+    (the caller reports that instead of pressing Enter, which would
+    submit the form and ask the site to send an SMS), else False."""
     for selector in _CONTINUE_SELECTORS:
         try:
             button = page.locator(selector).first
             if await button.count() > 0 and await button.is_visible():
                 await button.click(timeout=3000)
                 return True
+        except Exception:
+            continue
+    # No neutral button. If the only submit control asks for an OTP, do
+    # not press Enter — that would submit the form and ask the site to
+    # send an SMS. Report it instead of guessing.
+    for selector in (
+        "button:has-text('Send OTP')",
+        "button:has-text('Get OTP')",
+        "button:has-text('Send SMS')",
+        "button:has-text('Verify OTP')",
+    ):
+        try:
+            button = page.locator(selector).first
+            if await button.count() > 0 and await button.is_visible():
+                return "otp_only"
         except Exception:
             continue
     try:
@@ -517,7 +540,18 @@ async def check_service(key: str, mobile: str, headless: bool = True) -> Dict[st
                     "error": f"{label}: could not type the number into the sign-in form.",
                 }
 
-            await _click_continue(page)
+            pressed = await _click_continue(page)
+            if pressed == "otp_only":
+                return {
+                    "status": "UNKNOWN",
+                    "mobile": number,
+                    "service": key,
+                    "via": "otp_only",
+                    "error": (
+                        f"{label}: the sign-in page only offers a 'Send OTP' button, "
+                        "which the checker never presses — no silent verdict is possible."
+                    ),
+                }
             await page.wait_for_timeout(5000)
 
             for item in captured:
