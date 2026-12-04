@@ -556,8 +556,9 @@ def _needs_setup_result(key: str, mobile: str) -> Dict[str, Any]:
 # Browser engines are heavy (one Chromium tab per check) and a remote
 # browser has limited slots — never run more than 2 at once. check_all
 # still answers needs_setup platforms instantly; only live browser engines
-# queue here.
-_BROWSER_SEMAPHORE = asyncio.Semaphore(2)
+# queue here. On a local browser (Render free, 512 MB) only 1 at a time:
+# two local Chromiums together OOM the instance (confirmed 2026-12-04).
+_BROWSER_SEMAPHORE = asyncio.Semaphore(1 if not _browser.remote_browser_url() else 2)
 
 
 async def _run_with_timeout(fn, mobile: str, timeout: Optional[float]) -> Dict[str, Any]:

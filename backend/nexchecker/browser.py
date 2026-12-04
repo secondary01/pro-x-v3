@@ -50,6 +50,14 @@ LAUNCH_ARGS = [
     "--no-default-browser-check",
     "--disable-notifications",
     "--disable-popup-blocking",
+    # Low-memory mode for a local browser on Render free (512 MB): the
+    # instance OOM-killed twice on 2026-12-04 with a full Chromium. A
+    # single-process renderer plus a capped V8 heap keeps one tab inside
+    # the budget; a renderer crash just fails that one check honestly.
+    "--single-process",
+    "--no-zygote",
+    "--disable-extensions",
+    "--js-flags=--max-old-space-size=128",
 ]
 
 _CONTEXT_DEFAULTS: Dict[str, Any] = {
