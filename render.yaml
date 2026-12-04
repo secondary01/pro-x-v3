@@ -32,3 +32,9 @@ services:
         sync: false
       - key: TELEGRAM_SENDER_FILTERS
         sync: false
+      - key: FIREBASE_DB_URL
+        sync: false
+      - key: FIREBASE_SERVICE_ACCOUNT_JSON
+        sync: false
+      - key: NUMBERS_FIREBASE_NODE
+        value: "prox_numbers"
