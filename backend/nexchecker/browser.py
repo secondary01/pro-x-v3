@@ -27,6 +27,7 @@ itself returns.
 from __future__ import annotations
 
 import os
+import re
 import shutil
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -67,6 +68,20 @@ _CONTEXT_DEFAULTS: Dict[str, Any] = {
     "locale": "en-IN",
     "timezone_id": "Asia/Kolkata",
 }
+
+
+# The checker only reads the sign-in form — it never needs pictures, video
+# or fonts. Blocking those resources makes heavy pages load far faster on
+# a small/slow browser (the self-hosted Browserless on Render free needed
+# >90s for AJIO). CSS is deliberately NOT blocked: it decides visibility.
+_BLOCKED_RESOURCE_RE = re.compile(
+    r"\.(png|jpe?g|gif|webp|svg|ico|mp4|webm|woff2?|ttf|otf)(\?|#|$)",
+    re.IGNORECASE,
+)
+
+
+async def _abort_resource(route) -> None:
+    await route.abort()
 
 _STEALTH_SCRIPT = (
     "Object.defineProperty(navigator, 'webdriver', {get: () => undefined});"
@@ -359,6 +374,10 @@ async def new_context(browser, **overrides: Any):
     context = await browser.new_context(**options)
     try:
         await context.add_init_script(_STEALTH_SCRIPT)
+    except Exception:
+        pass
+    try:
+        await context.route(_BLOCKED_RESOURCE_RE, _abort_resource)
     except Exception:
         pass
     return context
