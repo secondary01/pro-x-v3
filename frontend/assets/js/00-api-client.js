@@ -6,15 +6,21 @@
    they call window.__proxApi.<name>(...) instead.
 
    What lives here:
-   - Token storage (localStorage keys prox_dashboard_token / prox_v3_tok),
-     the Bearer auth header, the token prompt + verify flow.
-   - raw()/rawNoAuth(): low-level fetch with / without the auth header.
+   - AUTH REMOVED (explicit user decision, 2026-12-05): the panel + API
+     are fully public now. The old token storage (localStorage keys
+     prox_dashboard_token / prox_v3_tok), Bearer header and token prompt
+     are gone. getToken/setToken/clearToken/dashboardToken/
+     verifyDashboardToken/promptDashboardToken/authHeaders are kept only
+     as harmless stubs/no-ops so existing callers in 01/02/03/05/06/07
+     do not crash — they never attach, prompt for, or store a token.
+     (The Firebase per-account `auth_key`, default "123", is a Firebase
+     database secret, NOT the dashboard token — it is kept.)
+   - raw()/rawNoAuth(): low-level fetch (raw() no longer adds any auth
+     header; both now send the request exactly as given).
    - api(): the generic wrapper (tries /api/, page-relative and
-     directory-relative URLs; prompts for a token once on 401 and retries).
+     directory-relative URLs). No 401/token retry flow anymore.
    - One named function per backend endpoint (all return the raw Response,
-     exactly like fetch, unless noted). Behaviour is preserved from the
-     call sites they replace — including the two no-auth quirks, which are
-     marked QUIRK below and must not be "fixed" silently.
+     exactly like fetch, unless noted).
    - Firebase REST helpers (firebaseGet/Put/Delete, firebaseFetch,
      firebaseGetUrl/firebasePutUrl): the browser talks to Firebase
      directly; these replicate the exact logic that used to live in 01/02/03.
@@ -26,27 +32,21 @@
   'use strict';
 
   /* ---------------- token ---------------- */
+  /* AUTH REMOVED by explicit user decision (2026-12-05): the panel is
+     public, there is no dashboard token anymore. These are harmless
+     stubs kept only so existing callers (01/02/03/05/06/07) do not
+     crash. They never read, store, prompt for, or send any token. */
 
   function getToken() {
-    try {
-      return localStorage.getItem('prox_dashboard_token') || localStorage.getItem('prox_v3_tok') || '';
-    } catch (e) {
-      return '';
-    }
+    return '';
   }
 
   function setToken(token) {
-    try {
-      localStorage.setItem('prox_dashboard_token', token);
-      localStorage.setItem('prox_v3_tok', token);
-    } catch (e) {}
+    /* no-op: no token is stored anymore */
   }
 
   function clearToken() {
-    try {
-      localStorage.removeItem('prox_dashboard_token');
-      localStorage.removeItem('prox_v3_tok');
-    } catch (e) {}
+    /* no-op: no token is stored anymore */
   }
 
   /* Normalize a Firebase Realtime Database URL to "https://<host>".
@@ -70,41 +70,15 @@
     }
   }
 
-  /* Pick up ?key= from the URL once (no login wall): save it to
-     localStorage so all token-gated calls work, then strip it from the
-     address bar so the token does not linger in the URL. */
-  (function pickupTokenFromUrl() {
-    try {
-      var q = new URLSearchParams(window.location.search || '');
-      var k = (q.get('key') || '').trim();
-      if (k) {
-        setToken(k);
-        q.delete('key');
-        var rest = q.toString();
-        var clean = window.location.pathname + (rest ? '?' + rest : '') + (window.location.hash || '');
-        window.history.replaceState(null, '', clean);
-      }
-    } catch (e) {}
-  })();
-
+  /* Stub: no dashboard token exists anymore — always ''. Never prompts. */
   function dashboardToken(forcePrompt) {
-    var token = getToken();
-    if (!token && forcePrompt) {
-      token = (window.prompt('Enter PRO X Dashboard Token (DASHBOARD_TOKEN)') || '').trim();
-      if (token) setToken(token);
-    }
-    return token;
+    return '';
   }
 
-  /* Auth header builder (was _proxAuthHdr in 02/03/04). The stored token
-     always wins over an Authorization header passed in `extra`. */
+  /* AUTH REMOVED: returns the caller's headers unchanged — no
+     Authorization header is ever added anymore. */
   function authHeaders(extra) {
-    try {
-      var tk = getToken();
-      return tk ? Object.assign({}, extra, { Authorization: 'Bearer ' + tk }) : (extra || {});
-    } catch (e) {
-      return extra || {};
-    }
+    return extra || {};
   }
 
   /* Small toast for immediate token feedback (no page reload needed). */
@@ -125,29 +99,13 @@
     } catch (e) {}
   }
 
-  /* /api/stats is protected: 200 means the token works, 401 means it does not. */
+  /* Stub: no dashboard token exists anymore — always false. */
   async function verifyDashboardToken(token) {
-    try {
-      var r = await fetch('/api/stats', { headers: { Accept: 'application/json', Authorization: 'Bearer ' + token } });
-      return r.ok;
-    } catch (e) {
-      return false;
-    }
+    return false;
   }
 
-  /* Prompt for a token, verify it immediately, and report success/failure.
-     A wrong token is cleared again so a stale token never lingers. */
+  /* Stub: AUTH REMOVED — must NOT prompt. Always returns ''. */
   async function promptDashboardToken() {
-    var token = (window.prompt('Enter PRO X Dashboard Token (DASHBOARD_TOKEN)') || '').trim();
-    if (!token) return '';
-    setToken(token);
-    var ok = await verifyDashboardToken(token);
-    if (ok) {
-      proxToast('Dashboard token accepted ✓', true);
-      return token;
-    }
-    clearToken();
-    proxToast('Token not accepted — check the token and try again.', false);
     return '';
   }
 
@@ -168,8 +126,8 @@
     for (var i = 0; i < urls.length; i++) {
       var url = urls[i];
       try {
-        var token = dashboardToken();
-        var headers = Object.assign({ Accept: 'application/json' }, token ? { Authorization: 'Bearer ' + token } : {}, init.headers || {});
+        /* AUTH REMOVED: no Authorization header is ever attached. */
+        var headers = Object.assign({ Accept: 'application/json' }, init.headers || {});
         var response = await fetch(url, Object.assign({}, init, { headers: headers }));
         var rawText = await response.text();
         var data = {};
@@ -179,13 +137,6 @@
           data = { detail: rawText.slice(0, 300) };
         }
         if (response.ok) return data;
-        /* 401: no (or wrong) token. Ask once, verify immediately, and retry
-           the same call — success/failure is shown at once, no reload needed. */
-        if (response.status === 401 && !_retried) {
-          var fresh = await promptDashboardToken();
-          if (fresh) return api(path, init, true);
-          throw new Error('Dashboard token was not accepted (401). Check the token and try again.');
-        }
         last = url + ' · HTTP ' + response.status + ' · ' + (data.detail || rawText || 'Request failed');
         if ([400, 404, 405].indexOf(response.status) === -1) break;
       } catch (error) {
@@ -197,9 +148,8 @@
 
   /* ---------------- low-level fetch ---------------- */
 
-  /* fetch() with the dashboard Bearer token merged UNDER the caller's
-     headers (caller's own headers win, except Authorization, which the
-     stored token always overrides — same rule as the old _proxAuthHdr). */
+  /* fetch() with the caller's headers exactly as given. AUTH REMOVED:
+     no Authorization header is ever added anymore. */
   function raw(path, init) {
     init = init || {};
     var headers = authHeaders(init.headers || {});
@@ -210,8 +160,8 @@
   }
 
   /* Plain fetch() with exactly the init given — no header is added.
-     Used only where the original call site deliberately sent no auth
-     (bootstrap, verified-numbers sync) or built its own Authorization. */
+     (Kept for call sites that build their own headers; with auth
+     removed, raw() behaves the same way now.) */
   function rawNoAuth(path, init) {
     return fetch(path, init || {});
   }
@@ -223,8 +173,8 @@
   }
 
   /* ---------------- named endpoints (all return the raw Response) ---------------- */
-  /* Auth column: "token" = Bearer token is attached when one is saved;
-     "none" = the call is sent exactly as written (see QUIRK notes). */
+  /* AUTH REMOVED (explicit user decision 2026-12-05): every endpoint is
+     public now — no Bearer token is attached by any call below. */
 
   /* GET /api/health — public. Server liveness + NexChecker counts. */
   function getHealth() {
@@ -359,16 +309,13 @@
     });
   }
 
-  /* POST /api/telegram/sms — token (QUIRK: the original call site read ONLY
-     prox_dashboard_token, not prox_v3_tok — preserved exactly here). */
+  /* POST /api/telegram/sms — public, no auth (AUTH REMOVED by explicit
+     user decision 2026-12-05; the old call site read the dashboard
+     token from localStorage — that read is gone). */
   function sendTelegramSms(payload) {
-    var tk = '';
-    try {
-      tk = localStorage.getItem('prox_dashboard_token') || '';
-    } catch (e) {}
     return rawNoAuth('/api/telegram/sms', {
       method: 'POST',
-      headers: Object.assign({ 'Content-Type': 'application/json' }, tk ? { Authorization: 'Bearer ' + tk } : {}),
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)
     });
   }
@@ -383,8 +330,10 @@
     return raw('/api/devices/verified-numbers', { headers: { Accept: 'application/json' } });
   }
 
-  /* POST /api/devices/verified-numbers/sync {items} — QUIRK: the original
-     call sent NO auth headers at all — preserved exactly here. */
+  /* POST /api/devices/verified-numbers/sync {items} — public, no auth.
+     (AUTH REMOVED by explicit user decision 2026-12-05: the panel is
+     public; the endpoint needs no token. It was previously sent with no
+     auth header as a QUIRK — now that is simply the behaviour.) */
   function syncVerifiedNumbers(items) {
     return rawNoAuth('/api/devices/verified-numbers/sync', {
       method: 'POST',
@@ -402,11 +351,11 @@
     });
   }
 
-  /* GET /api/firebase/bootstrap — QUIRK: the original call sent NO auth
-     header although the endpoint requires the dashboard token, so it
-     always answered 401 and the hydration silently did nothing. Preserved
-     exactly here (do not "fix" by adding auth without deciding it is a
-     behaviour change). */
+  /* GET /api/firebase/bootstrap — public, no auth.
+     (AUTH REMOVED by explicit user decision 2026-12-05: the panel is
+     public; the endpoint needs no token. It used to 401 without a
+     dashboard token and hydration silently did nothing — with auth
+     gone, a fresh session now learns the server's accounts.) */
   function bootstrapFirebaseAccounts() {
     return rawNoAuth('/api/firebase/bootstrap', { headers: { Accept: 'application/json' } });
   }
@@ -486,6 +435,98 @@
       // Re-thrown so the caller (04) logs the warning once, as before.
       throw error;
     }
+  }
+
+  /* PUT /api/firebase/accounts/sync in batches of 100 — NO auth header.
+     (AUTH REMOVED by explicit user decision 2026-12-05. The Firebase
+     per-account `auth_key`, default "123", is a Firebase database secret,
+     NOT the dashboard token — it is kept.)
+     Normalizes + dedups accounts with the shared normalizeFirebaseUrl,
+     sends each batch sequentially, retries a failed batch up to 3 times
+     with exponential backoff (1s, 2s, 4s), calls onProgress after each
+     successful batch, and resumes from the last good batch after a
+     failure instead of restarting from batch 1: on failure it returns
+     {ok:false, synced, failedBatch, nextBatch, error} so the caller can
+     retry just the remaining accounts. 401/400/422 are not retried
+     (retrying them cannot succeed). After all batches it verifies with
+     GET /api/firebase/accounts/count. Does NOT use the 200-cap
+     /api/v1/accounts/bulk fallback. Returns
+     {ok, synced, server_total, verified, total, batches, failedBatch, nextBatch}. */
+  function proxSleep(ms) {
+    return new Promise(function (resolve) { setTimeout(resolve, ms); });
+  }
+
+  async function syncFirebaseAccountsBatched(accounts, onProgress) {
+    var clean = [];
+    var seen = new Set();
+    if (Array.isArray(accounts)) {
+      for (var i = 0; i < accounts.length; i++) {
+        var x = accounts[i];
+        if (!x) continue;
+        var rawUrl = x.database_url || x.url;
+        if (!rawUrl) continue;
+        var normUrl = normalizeFirebaseUrl(rawUrl);
+        if (!normUrl || seen.has(normUrl)) continue;
+        seen.add(normUrl);
+        clean.push({ database_url: normUrl, auth_key: String(x.auth_key || x.key || '123').trim() || '123' });
+      }
+    }
+    var total = clean.length;
+    if (total === 0) {
+      return { ok: false, synced: 0, server_total: null, verified: false, total: 0, batches: 0, failedBatch: -1, nextBatch: 0, error: 'No valid Firebase URLs to sync' };
+    }
+    var BATCH = 100;
+    var batches = Math.ceil(total / BATCH);
+    var synced = 0;
+    var batchIdx = 0;
+    for (batchIdx = 0; batchIdx < batches; batchIdx++) {
+      var batch = clean.slice(batchIdx * BATCH, (batchIdx + 1) * BATCH);
+      var delays = [1000, 2000, 4000];
+      var batchOk = false;
+      var lastError = '';
+      var lastStatus = 0;
+      var attempt = 0;
+      while (attempt <= 3) {
+        try {
+          var resp = await fetch('/api/firebase/accounts/sync', {
+            method: 'PUT',
+            headers: jsonHeaders({ Accept: 'application/json' }),
+            body: JSON.stringify({ accounts: batch })
+          });
+          lastStatus = resp.status;
+          if (resp.ok) {
+            var data = {};
+            try { data = await resp.json(); } catch (e) {}
+            synced += (typeof data.synced === 'number') ? data.synced : batch.length;
+            batchOk = true;
+            break;
+          }
+          lastError = 'HTTP ' + resp.status;
+          /* 401/400/422 cannot succeed on retry — fail fast. */
+          if (resp.status === 401 || resp.status === 400 || resp.status === 422) break;
+        } catch (e) {
+          lastError = e.message || String(e);
+        }
+        if (attempt < 3) await proxSleep(delays[attempt]);
+        attempt++;
+      }
+      if (!batchOk) {
+        return { ok: false, synced: synced, server_total: null, verified: false, total: total, batches: batches, failedBatch: batchIdx, nextBatch: batchIdx, error: lastError || ('HTTP ' + (lastStatus || '?')) };
+      }
+      if (typeof onProgress === 'function') {
+        try { onProgress({ done: Math.min((batchIdx + 1) * BATCH, total), total: total, batch: batchIdx + 1, batches: batches, synced: synced }); } catch (e) {}
+      }
+    }
+    var serverTotal = null;
+    var verified = false;
+    try {
+      var countResp = await fetch('/api/firebase/accounts/count', { headers: { Accept: 'application/json' } });
+      if (countResp.ok) {
+        var countData = await countResp.json();
+        if (typeof countData.count === 'number') { serverTotal = countData.count; verified = true; }
+      }
+    } catch (e) {}
+    return { ok: true, synced: synced, server_total: serverTotal, verified: verified, total: total, batches: batches, failedBatch: -1, nextBatch: batches };
   }
 
   /* PUT /api/firebase/favorites/sync {device_ids} — token. */
@@ -693,6 +734,7 @@
     listFirebaseAccounts: listFirebaseAccounts,
     registerFirebaseAccount: registerFirebaseAccount,
     syncFirebaseAccounts: syncFirebaseAccounts,
+    syncFirebaseAccountsBatched: syncFirebaseAccountsBatched,
     syncFavorites: syncFavorites,
     workerStatus: workerStatus,
     probeFirebase: probeFirebase,

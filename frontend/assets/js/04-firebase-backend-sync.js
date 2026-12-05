@@ -1,8 +1,11 @@
-
 /* Sync the website's saved Firebase accounts to the server-side worker & Developer API.
    Automatically syncs without blocking prompts so /api/all-numbers and /api/all-sms always work.
    All server calls go through window.__proxApi (00-api-client.js); this file only
-   normalizes URLs, listens for account events, and syncs on load. */
+   normalizes URLs, listens for account events, and syncs on load.
+   AUTH REMOVED by explicit user decision (2026-12-05): the panel is public,
+   sync needs no dashboard token. (The Firebase per-account `auth_key`,
+   default "123", is a Firebase database secret, NOT the dashboard token
+   — it is kept.) */
 (() => {
 
   /* Shared normalizer from 00-api-client.js (single source of truth);
@@ -39,20 +42,41 @@
         });
       }
     }
+    if (!clean.length) return;
+    const toast = window.__proxApi && window.__proxApi.proxToast;
+    const api = window.__proxApi || {};
     try {
-      const resp = await window.__proxApi.syncFirebaseAccounts(clean);
-      if (resp && !resp.ok) {
-        const toast = window.__proxApi && window.__proxApi.proxToast;
-        if (resp.status === 401) {
-          if (typeof toast === "function") toast("Server sync needs the dashboard token (401) — open this site once with ?key=YOUR_TOKEN in the address bar, then reload. Accounts are saved in this browser only until then.", false);
-          else console.warn("PRO X Firebase server sync needs the dashboard token (401).");
-        } else if (typeof toast === "function") {
-          toast("Server sync failed (HTTP " + resp.status + ") — accounts are saved in this browser only.", false);
+      if (typeof api.syncFirebaseAccountsBatched === "function") {
+        const result = await api.syncFirebaseAccountsBatched(clean, (p) => {
+          console.info(`PRO X Firebase sync: batch ${p.batch}/${p.batches} done — ${p.done}/${p.total} accounts (${p.synced} synced)`);
+        });
+        if (result && result.ok) {
+          const serverTxt = (result.server_total !== null && result.server_total !== undefined)
+            ? `server total: ${result.server_total}`
+            : "server count unverified";
+          console.info(`PRO X Firebase accounts synced: ${result.synced} (${serverTxt})`);
+          if (typeof toast === "function") toast(`Synced ${result.synced} Firebase account(s) to server ✓ (${serverTxt})`, true);
+        } else {
+          // Real state only — never claim success when it failed. The
+          // helper resumes from the last good batch, so the next sync
+          // attempt picks up where this one stopped.
+          const failedAt = result ? result.failedBatch : -1;
+          const syncedN = result ? result.synced : 0;
+          const errTxt = result && result.error ? result.error : "unknown error";
+          console.warn(`PRO X Firebase server sync stopped at batch ${failedAt + 1}: ${syncedN}/${clean.length} accounts synced (${errTxt}). Will resume on next try.`);
+          if (typeof toast === "function") toast(`Server sync incomplete: ${syncedN}/${clean.length} accounts synced — stopped at batch ${failedAt + 1} (${errTxt}). Will resume on next try; accounts are saved in this browser.`, false);
         }
+        return;
+      }
+      // Fallback if 00-api-client.js did not load or has no batched helper.
+      const resp = await api.syncFirebaseAccounts(clean);
+      if (resp && !resp.ok) {
+        if (typeof toast === "function") toast("Server sync failed (HTTP " + resp.status + ") — accounts are saved in this browser only.", false);
+      } else if (resp && resp.ok) {
+        if (typeof toast === "function") toast("Synced Firebase accounts to server ✓", true);
       }
     } catch (error) {
       console.warn("PRO X Firebase server sync unavailable:", error);
-      const toast = window.__proxApi && window.__proxApi.proxToast;
       if (typeof toast === "function") toast("Server sync failed (network) — accounts are saved in this browser only. Reload to retry.", false);
     }
   };

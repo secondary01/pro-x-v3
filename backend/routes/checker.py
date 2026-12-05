@@ -6,7 +6,6 @@ monolith: same routes, same order, same responses.
 
 from core import state
 from collections import defaultdict, deque
-from core.auth import require_dashboard_auth
 from core.config import BULK_CHECK_CONCURRENCY
 from core.config import BULK_CHECK_MAX_NUMBERS
 from core.config import BULK_CHECK_TIMEOUT_SECONDS
@@ -33,7 +32,7 @@ from core.nex import _nex_execute_check
 from core.nex import _nex_list_platforms
 from core.nex import _nex_resolve_platform
 from datetime import datetime, timezone, timedelta
-from fastapi import FastAPI, HTTPException, Request, Depends, Header
+from fastapi import FastAPI, HTTPException, Request, Header
 from fastapi.responses import PlainTextResponse, HTMLResponse
 from routes.devices import unified_device_inventory
 from typing import List, Optional, Dict, Any
@@ -46,7 +45,7 @@ from fastapi import APIRouter
 router = APIRouter()
 
 
-@router.post('/api/check', dependencies=[Depends(require_dashboard_auth)])
+@router.post('/api/check')
 async def check_number(payload: CheckRequest, request: Request):
     if not payload.force:
         cached = cache_get(payload.service, payload.number)
@@ -74,14 +73,14 @@ def _nex_clean_phone(value: str) -> str:
         raise HTTPException(400, "Invalid 10-digit Indian mobile number")
     return digits
 
-@router.get('/api/nex/platforms', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/nex/platforms')
 async def nex_platforms():
     """List every NexChecker platform with honest active/needs_setup status."""
     if not _NEX_AVAILABLE:
         raise HTTPException(503, 'NexChecker engines failed to import on this server')
     return _nex_list_platforms()
 
-@router.post('/api/nex/check', dependencies=[Depends(require_dashboard_auth)])
+@router.post('/api/nex/check')
 async def nex_check(payload: NexCheckRequest):
     """Single NexChecker check: one platform + one mobile number."""
     if not _NEX_AVAILABLE:
@@ -95,7 +94,7 @@ async def nex_check(payload: NexCheckRequest):
     status = str(result.get('status', 'UNKNOWN')).upper()
     return {'success': status in ('REGISTERED', 'NOT_REGISTERED'), 'platform': key, 'phone': phone, 'registered': bool(result.get('registered')) or status == 'REGISTERED', 'fresh': bool(result.get('fresh')) or status == 'NOT_REGISTERED', **result}
 
-@router.post('/api/nex/check-all', dependencies=[Depends(require_dashboard_auth)])
+@router.post('/api/nex/check-all')
 async def nex_check_all(payload: NexCheckAllRequest):
     """Check one number against every NexChecker platform in parallel."""
     if not _NEX_AVAILABLE:
@@ -125,7 +124,7 @@ async def get_all_saved_checker_results():
     nex = _nex_platform_summary()
     return {'ok': True, 'api_keys_count': nex['active'], 'min_seconds_per_key': 0, 'effective_interval_ms': 0, 'checker': 'nexchecker', 'nexchecker': {'active_platforms': nex['active'], 'total_platforms': nex['total']}, 'saved_by_service': dict(by_service)}
 
-@router.post('/api/checker/keys', dependencies=[Depends(require_dashboard_auth)])
+@router.post('/api/checker/keys')
 async def add_extra_checker_api_keys(payload: ExtraCheckerKeysRequest):
     """Retired: Speed Check (SPEEDZ) keys are no longer used — NexChecker
     needs no keys. Kept only so old clients do not crash; stored keys are
@@ -148,7 +147,7 @@ async def add_extra_checker_api_keys(payload: ExtraCheckerKeysRequest):
     total_keys = get_all_speedz_api_keys()
     return {'ok': True, 'api_keys_count': len(total_keys), 'effective_interval_ms': int(max(600, 5100 / max(1, len(total_keys))))}
 
-@router.post('/api/check/bulk', dependencies=[Depends(require_dashboard_auth)])
+@router.post('/api/check/bulk')
 async def bulk_check_numbers(payload: BulkCheckRequest):
     """Bulk check: many numbers, one service.
 
@@ -208,7 +207,7 @@ async def bulk_check_numbers(payload: BulkCheckRequest):
     audit_event('check.bulk', f'service={payload.service} count={len(clean_nums)} active={active} empty={empty}')
     return {'ok': True, 'service': payload.service, 'total': len(clean_nums), 'active': active, 'empty': empty, 'unknown': unknown, 'errors': errors, 'results': results, 'elapsed_ms': _elapsed_ms}
 
-@router.get('/api/checks/history', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/checks/history')
 async def check_history(verdict: str='', q: str='', limit: int=50):
     limit = max(1, min(int(limit), 200))
     clauses = []
@@ -229,7 +228,7 @@ async def check_history(verdict: str='', q: str='', limit: int=50):
         rows = conn.execute(sql, params).fetchall()
     return {'ok': True, 'items': [{'service': r[0], 'number': r[1], 'verdict': r[2], 'operator': r[3], 'is_registered': None if r[4] is None else bool(r[4]), 'in_database': None if r[5] is None else bool(r[5]), 'checked_at': r[6]} for r in rows]}
 
-@router.post('/api/check/matrix', dependencies=[Depends(require_dashboard_auth)])
+@router.post('/api/check/matrix')
 async def matrix_check_numbers(payload: MatrixCheckRequest):
     """Matrix check: many numbers x many services.
 
@@ -295,7 +294,7 @@ async def matrix_check_numbers(payload: MatrixCheckRequest):
     audit_event('check.matrix', f'numbers={len(clean_numbers)} services={len(clean_services)} active={summary['active']}')
     return {'ok': True, 'services': clean_services, 'numbers': clean_numbers, 'summary': summary, 'matrix': matrix, 'elapsed_ms': _elapsed_ms}
 
-@router.get('/api/check/find-fresh', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/check/find-fresh')
 async def find_fresh_device_sim(service: str, online_only: bool=True, max_checks: int=8):
     clean_svc = CheckRequest.clean_service(service)
     inv = await unified_device_inventory(online_only=online_only)
@@ -325,8 +324,8 @@ async def find_fresh_device_sim(service: str, online_only: bool=True, max_checks
                 return {'ok': True, 'found': True, 'fresh_sim': entry, 'checked': checked}
     return {'ok': True, 'found': False, 'fresh_sim': None, 'checked': checked}
 
-@router.get('/api/fresh-numbers', dependencies=[Depends(require_dashboard_auth)])
-@router.get('/api/v1/fresh-numbers', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/fresh-numbers')
+@router.get('/api/v1/fresh-numbers')
 async def api_get_fresh_numbers_for_provider(request: Request, provider: str='', sender: str='', service: str='', online_only: bool=True, verified_only: bool=False, account: str='all', format: str='json', refresh: bool=False):
     """
     Instant 0-Limit Fresh Number Finder:
@@ -374,7 +373,7 @@ async def api_get_fresh_numbers_for_provider(request: Request, provider: str='',
         return PlainTextResponse('\n'.join((x['number'] for x in fresh_items)))
     return {'ok': True, 'base_url': base_url, 'provider': target_prov or 'ALL', 'online_only': online_only, 'verified_only': verified_only, 'fresh_total': len(fresh_items), 'used_total': len(used_items), 'fresh_numbers': [x['number'] for x in fresh_items], 'fresh_numbers_with_91': [x['number_91'] for x in fresh_items], 'used_numbers': [x['number'] for x in used_items], 'items': fresh_items}
 
-@router.get('/api/v3/checker/keys-info', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/v3/checker/keys-info')
 async def v3_checker_keys_info():
     """Return current checker readiness without exposing key values.
 
@@ -385,7 +384,7 @@ async def v3_checker_keys_info():
     n = nex['active']
     return {'api_keys_count': n, 'effective_interval_ms': 0, 'max_parallel_checks': max(1, n), 'checker': 'nexchecker', 'nexchecker': {'active_platforms': n, 'total_platforms': nex['total']}}
 
-@router.post('/api/v3/checker/keys', dependencies=[Depends(require_dashboard_auth)])
+@router.post('/api/v3/checker/keys')
 async def v3_add_checker_keys(payload: ExtraCheckerKeysRequest):
     """Retired: Speed Check (SPEEDZ) keys are no longer used — NexChecker
     needs no keys. Kept only so old clients do not crash."""
@@ -409,7 +408,7 @@ async def v3_add_checker_keys(payload: ExtraCheckerKeysRequest):
     audit_event('checker.keys.added', f'added={len(clean)} total={len(total)}')
     return {'ok': True, 'api_keys_count': len(total), 'added': len(clean), 'effective_interval_ms': int(max(600, 5100 / max(1, len(total))))}
 
-@router.delete('/api/v3/checker/keys', dependencies=[Depends(require_dashboard_auth)])
+@router.delete('/api/v3/checker/keys')
 async def v3_clear_extra_keys():
     """Remove all extra (non-env) API keys."""
     try:
@@ -422,7 +421,7 @@ async def v3_clear_extra_keys():
     audit_event('checker.keys.cleared', 'extra keys removed')
     return {'ok': True, 'message': 'Extra keys cleared. Env keys still active.'}
 
-@router.get('/api/v3/checker/state', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/v3/checker/state')
 async def v3_check_state_summary(service: str=''):
     """Per-service summary: how many ACTIVE/EMPTY per number, with freshness."""
     with db_conn() as conn:

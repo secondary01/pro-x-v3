@@ -5,7 +5,6 @@ monolith: same routes, same order, same responses.
 """
 
 from core import state
-from core.auth import require_dashboard_auth
 from core.config import APP_STARTED_AT
 from core.config import MIN_SECONDS_BETWEEN_CHECKS
 from core.config import log
@@ -14,7 +13,7 @@ from core.helpers import _nex_platform_summary
 from core.helpers import audit_event
 from core.helpers import encryption_status
 from core.telegram_send import telegram_settings
-from fastapi import FastAPI, HTTPException, Request, Depends, Header
+from fastapi import FastAPI, HTTPException, Request, Header
 import os
 import time
 from fastapi import APIRouter
@@ -22,7 +21,7 @@ from fastapi import APIRouter
 router = APIRouter()
 
 
-@router.get('/api/audit', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/audit')
 async def audit_events(limit: int=100):
     limit = max(1, min(int(limit), 500))
     with db_conn() as conn:
@@ -43,7 +42,7 @@ async def health():
         db_ok = False
     nex = _nex_platform_summary()
     enc = encryption_status()
-    return {'ok': bool(db_ok), 'database_ok': db_ok, 'api_key_configured': bool(nex['active']), 'api_keys_count': nex['active'], 'nexchecker': {'active_platforms': nex['active'], 'total_platforms': nex['total']}, 'min_seconds_between_checks': MIN_SECONDS_BETWEEN_CHECKS, 'dashboard_auth_configured': bool(os.getenv('DASHBOARD_TOKEN', '').strip()), 'worker_running': worker_ok, 'worker_leader': bool(state._worker_is_leader), 'registered_accounts': accounts, 'telegram_configured': bool(token and chats), 'encryption_ok': enc['ok'], 'encryption_source': enc['source'], 'encryption_warning': enc['warning']}
+    return {'ok': bool(db_ok), 'database_ok': db_ok, 'api_key_configured': bool(nex['active']), 'api_keys_count': nex['active'], 'nexchecker': {'active_platforms': nex['active'], 'total_platforms': nex['total']}, 'min_seconds_between_checks': MIN_SECONDS_BETWEEN_CHECKS, 'dashboard_auth_configured': False, 'worker_running': worker_ok, 'worker_leader': bool(state._worker_is_leader), 'registered_accounts': accounts, 'telegram_configured': bool(token and chats), 'encryption_ok': enc['ok'], 'encryption_source': enc['source'], 'encryption_warning': enc['warning']}
 
 @router.get('/api/ready')
 async def readiness():
@@ -74,13 +73,13 @@ async def services():
     labels = [p['label'] for p in nex['platforms']]
     return {'services': labels, 'platforms': nex['platforms'], 'active_count': nex['active'], 'total_count': nex['total']}
 
-@router.get('/api/cache/stats', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/cache/stats')
 async def cache_stats():
     with db_conn() as conn:
         total = conn.execute('SELECT COUNT(*) FROM check_cache').fetchone()[0]
     return {'entries': total, 'ttl_days': 7}
 
-@router.delete('/api/cache', dependencies=[Depends(require_dashboard_auth)])
+@router.delete('/api/cache')
 async def clear_cache():
     with db_conn() as conn:
         conn.execute('DELETE FROM check_cache')

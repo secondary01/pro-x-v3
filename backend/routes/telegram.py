@@ -4,7 +4,6 @@ Split from backend/app.py (see SPLIT_PLAN.md). Behaviour identical to the
 monolith: same routes, same order, same responses.
 """
 
-from core.auth import require_dashboard_auth
 from core.db import db_conn
 from core.helpers import audit_event
 from core.models import ProviderDiscovery
@@ -14,13 +13,13 @@ from core.models import TelegramTestRequest
 from core.telegram_send import _server_forward_sms
 from core.telegram_send import _telegram_send
 from core.telegram_send import telegram_settings
-from fastapi import FastAPI, HTTPException, Request, Depends, Header
+from fastapi import FastAPI, HTTPException, Request, Header
 from fastapi import APIRouter
 
 router = APIRouter()
 
 
-@router.post('/api/telegram/providers/discover', dependencies=[Depends(require_dashboard_auth)])
+@router.post('/api/telegram/providers/discover')
 async def discover_telegram_providers(payload: ProviderDiscovery):
     clean, seen = ([], set())
     for raw in payload.senders:
@@ -37,14 +36,14 @@ async def discover_telegram_providers(payload: ProviderDiscovery):
         rows = conn.execute('SELECT sender,selected FROM telegram_providers ORDER BY sender COLLATE NOCASE').fetchall()
     return {'ok': True, 'discovered': len(clean), 'providers': [{'sender': r[0], 'selected': bool(r[1])} for r in rows]}
 
-@router.get('/api/telegram/providers', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/telegram/providers')
 async def get_telegram_providers():
     with db_conn() as conn:
         rows = conn.execute('SELECT sender,selected FROM telegram_providers ORDER BY sender COLLATE NOCASE').fetchall()
         all_row = conn.execute('SELECT all_selected FROM telegram_provider_state WHERE id=1').fetchone()
     return {'providers': [{'sender': r[0], 'selected': bool(r[1])} for r in rows], 'all_providers': bool(all_row[0]) if all_row else False}
 
-@router.put('/api/telegram/providers', dependencies=[Depends(require_dashboard_auth)])
+@router.put('/api/telegram/providers')
 async def save_telegram_providers(payload: ProviderSelection):
     clean, seen = ([], set())
     for raw in payload.senders:
@@ -68,17 +67,17 @@ async def save_telegram_providers(payload: ProviderSelection):
     audit_event('telegram.providers.update', f'count={len(canonical)} all={payload.all_providers}')
     return {'ok': True, 'selected': canonical, 'all_providers': payload.all_providers}
 
-@router.get('/api/telegram/status', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/telegram/status')
 async def telegram_status():
     token, chats, filters = telegram_settings()
     return {'configured': bool(token and chats), 'chat_count': len(chats), 'sender_filters': filters, 'message': 'Configured' if token and chats else 'Add bot token and chat IDs to backend/.env'}
 
-@router.post('/api/telegram/test', dependencies=[Depends(require_dashboard_auth)])
+@router.post('/api/telegram/test')
 async def telegram_test(payload: TelegramTestRequest):
     sent = await _telegram_send(payload.message.strip() or 'PRO X Telegram connection test')
     return {'ok': True, 'sent_to': sent}
 
-@router.post('/api/telegram/sms', dependencies=[Depends(require_dashboard_auth)])
+@router.post('/api/telegram/sms')
 async def telegram_sms(payload: TelegramSmsEvent):
     result = await _server_forward_sms(payload.device_id, payload.model_dump() if hasattr(payload, 'model_dump') else payload.dict())
     return result

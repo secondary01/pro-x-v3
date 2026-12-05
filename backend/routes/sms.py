@@ -4,7 +4,6 @@ Split from backend/app.py (see SPLIT_PLAN.md). Behaviour identical to the
 monolith: same routes, same order, same responses.
 """
 
-from core.auth import require_dashboard_auth
 from core.db import db_conn
 from core.helpers import _dev_resolve_base_url
 from core.helpers import _extract_otp
@@ -14,7 +13,7 @@ from core.models import SmsBodyStoreRequest
 from core.telegram_send import _get_blocked_providers
 from core.telegram_send import _is_provider_blocked
 from datetime import datetime, timezone, timedelta
-from fastapi import FastAPI, HTTPException, Request, Depends, Header
+from fastapi import FastAPI, HTTPException, Request, Header
 from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
 from fastapi.responses import PlainTextResponse, HTMLResponse
 from typing import List, Optional, Dict, Any
@@ -28,7 +27,7 @@ from fastapi import APIRouter
 router = APIRouter()
 
 
-@router.get('/api/sms/feed', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/sms/feed')
 async def get_sms_event_feed(limit: int=50, q: str=''):
     limit = max(1, min(int(limit), 200))
     q_s = q.strip()
@@ -40,9 +39,9 @@ async def get_sms_event_feed(limit: int=50, q: str=''):
             rows = conn.execute('SELECT id, at, device_key, device_id, device_name, database_host, sender, timestamp, forwarded FROM sms_event_feed ORDER BY id DESC LIMIT ?', (limit,)).fetchall()
     return {'ok': True, 'events': [{'id': r[0], 'at': r[1], 'device_key': r[2], 'device_id': r[3], 'device_name': r[4], 'database_host': r[5], 'sender': r[6], 'timestamp': r[7], 'forwarded': bool(r[8])} for r in rows]}
 
-@router.get('/api/all-sms', dependencies=[Depends(require_dashboard_auth)])
-@router.get('/api/v1/sms', dependencies=[Depends(require_dashboard_auth)])
-async def api_get_all_sms(request: Request, limit: int=50, per_device_limit: int=50, account: str='all', device_id: str='', number: str='', phone: str='', provider: str='', sender: str='', q: str='', key: str='', otp_only: bool=False, online_only: bool=False, hide_ping: bool=True, format: str='json', refresh: bool=False, firebase_url: str='', firebase_key: str='123'):
+@router.get('/api/all-sms')
+@router.get('/api/v1/sms')
+async def api_get_all_sms(request: Request, limit: int=50, offset: int=0, per_device_limit: int=50, account: str='all', device_id: str='', number: str='', phone: str='', provider: str='', sender: str='', q: str='', key: str='', otp_only: bool=False, online_only: bool=False, hide_ping: bool=True, format: str='json', refresh: bool=False, firebase_url: str='', firebase_key: str='123'):
     base_url = _dev_resolve_base_url(request)
     snap = await _fetch_fleet_snapshot(account_filter=account, per_device_limit=max(20, min(int(per_device_limit), 500)), force_refresh=refresh, adhoc_firebase_url=firebase_url, adhoc_firebase_key=firebase_key)
     raw_msgs = snap['messages']
@@ -73,7 +72,8 @@ async def api_get_all_sms(request: Request, limit: int=50, per_device_limit: int
             continue
         filtered.append(m)
     max_out = max(1, min(int(limit), 5000))
-    sliced = filtered[:max_out]
+    offset_n = max(0, int(offset or 0))
+    sliced = filtered[offset_n:offset_n + max_out]
     fmt = (format or 'json').strip().lower()
     if fmt in ('txt', 'plain', 'text'):
         lines = [f'[{m['timestamp']}] [{m['device_phone'] or m['device_id']}] {m['sender']}: {m['body']}' + (f' (OTP: {m['otp']})' if m['otp'] else '') for m in sliced]
@@ -86,10 +86,10 @@ async def api_get_all_sms(request: Request, limit: int=50, per_device_limit: int
             writer.writerow([m['timestamp'], m['sender'], m['otp'], m['device_phone'], m['sim0_phone'], m['sim1_phone'], m['device_id'], m['device_name'], m['online'], m['body'], m['host'], m['account_slot']])
         buf.seek(0)
         return StreamingResponse(iter([buf.getvalue()]), media_type='text/csv', headers={'Content-Disposition': 'attachment; filename="prox_all_sms.csv"'})
-    return {'ok': True, 'base_url': base_url, 'total': len(sliced), 'total_matched': len(filtered), 'total_devices_scanned': len(snap['devices']), 'otp_count': sum((1 for m in sliced if m['is_otp'])), 'messages': sliced}
+    return {'ok': True, 'base_url': base_url, 'total': len(sliced), 'total_matched': len(filtered), 'offset': offset_n, 'limit': max_out, 'returned': len(sliced), 'total_devices_scanned': len(snap['devices']), 'otp_count': sum((1 for m in sliced if m['is_otp'])), 'messages': sliced}
 
-@router.get('/api/latest-otp', dependencies=[Depends(require_dashboard_auth)])
-@router.get('/api/v1/otp/latest', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/latest-otp')
+@router.get('/api/v1/otp/latest')
 async def api_get_latest_otp(request: Request, number: str='', phone: str='', provider: str='', sender: str='', device_id: str='', q: str='', key: str='', account: str='all', online_only: bool=False, refresh: bool=True, firebase_url: str='', firebase_key: str='123'):
     res = await api_get_all_sms(request=request, limit=25, per_device_limit=60, account=account, device_id=device_id, number=number, phone=phone, provider=provider, sender=sender, q=q, key=key, otp_only=True, online_only=online_only, hide_ping=True, format='json', refresh=refresh, firebase_url=firebase_url, firebase_key=firebase_key)
     msgs = res.get('messages', [])
@@ -98,7 +98,7 @@ async def api_get_latest_otp(request: Request, number: str='', phone: str='', pr
     top = msgs[0]
     return {'ok': True, 'found': True, 'otp': top['otp'], 'sender': top['sender'], 'body': top['body'], 'device_id': top['device_id'], 'device_name': top['device_name'], 'device_phone': top['device_phone'], 'sim0_phone': top['sim0_phone'], 'sim1_phone': top['sim1_phone'], 'online': top['online'], 'timestamp': top['timestamp'], 'account_slot': top['account_slot'], 'message': top}
 
-@router.get('/api/v2/sms/otp-only', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/v2/sms/otp-only')
 async def get_otp_sms_only(device_key: str=''):
     """Return only OTP SMS messages from the event feed."""
     with db_conn() as conn:
@@ -112,7 +112,7 @@ async def get_otp_sms_only(device_key: str=''):
         cols = [d[0] for d in conn.execute('SELECT * FROM sms_event_feed LIMIT 0').description or []]
     return {'messages': [dict(zip(cols, r)) for r in rows]}
 
-@router.post('/api/v3/sms/store', dependencies=[Depends(require_dashboard_auth)])
+@router.post('/api/v3/sms/store')
 async def v3_store_sms_body(req: SmsBodyStoreRequest):
     """Store full SMS body with OTP extraction — bypasses the privacy-hidden Telegram path."""
     otp = _extract_otp(req.body)
@@ -121,7 +121,7 @@ async def v3_store_sms_body(req: SmsBodyStoreRequest):
         conn.execute('INSERT INTO sms_body_store(device_key,sender,body,otp,has_otp,stored_at) VALUES(?,?,?,?,?,?)', (req.device_key, req.sender, req.body, otp, has_otp, _now_iso()))
     return {'stored': True, 'otp': otp, 'has_otp': bool(has_otp)}
 
-@router.get('/api/v3/sms/bodies', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/v3/sms/bodies')
 async def v3_get_sms_bodies(device_key: str='', otp_only: bool=False, q: str='', limit: int=100):
     """Return stored SMS bodies — full text, OTPs highlighted."""
     with db_conn() as conn:
@@ -148,13 +148,13 @@ async def v3_get_sms_bodies(device_key: str='', otp_only: bool=False, q: str='',
         today_otps = conn.execute('SELECT COUNT(*) FROM sms_body_store WHERE has_otp=1 AND stored_at>=?', (today,)).fetchone()[0]
     return {'messages': [{'id': r[0], 'device_key': r[1], 'sender': r[2], 'body': r[3], 'otp': r[4], 'has_otp': bool(r[5]), 'stored_at': r[6]} for r in rows], 'stats': {'total': total, 'otp_count': otp_count, 'sender_count': sender_count, 'today_otps': today_otps}}
 
-@router.delete('/api/v3/sms/bodies/{sms_id}', dependencies=[Depends(require_dashboard_auth)])
+@router.delete('/api/v3/sms/bodies/{sms_id}')
 async def v3_delete_sms_body(sms_id: int):
     with db_conn() as conn:
         conn.execute('DELETE FROM sms_body_store WHERE id=?', (sms_id,))
     return {'deleted': True}
 
-@router.get('/api/v3/otp/watch', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/v3/otp/watch')
 async def v3_otp_watch(device_key: str='', sender: str='', number: str=''):
     """SSE stream — fires whenever a new OTP SMS arrives in the fleet snapshot."""
     from fastapi.responses import StreamingResponse as SR
@@ -192,7 +192,7 @@ async def v3_otp_watch(device_key: str='', sender: str='', number: str=''):
             await asyncio.sleep(8)
     return SR(gen(), media_type='text/event-stream', headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'})
 
-@router.get('/api/v3/sms/search', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/v3/sms/search')
 async def v3_sms_full_text_search(q: str='', sender: str='', otp_only: bool=False, bank_only: bool=False, card_only: bool=False, online_only: bool=False, device_key: str='', min_otp_len: int=4, limit: int=100):
     """
     Full-text search across all SMS bodies from fleet snapshot.

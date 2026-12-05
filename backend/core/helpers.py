@@ -27,7 +27,7 @@ from core.nex import _nex_list_platforms
 from core.nex import _nex_resolve_platform
 from cryptography.fernet import Fernet
 from datetime import datetime, timezone, timedelta
-from fastapi import FastAPI, HTTPException, Request, Depends, Header
+from fastapi import FastAPI, HTTPException, Request, Header
 from pathlib import Path
 from typing import List, Optional, Dict, Any
 from urllib.parse import quote
@@ -514,7 +514,7 @@ async def _warm_delta_bg():
 
 _FLEET_CACHE_LOCK = asyncio.Lock()
 
-async def _fetch_fleet_snapshot(account_filter: str='all', per_device_limit: int=100, force_refresh: bool=False, adhoc_firebase_url: str='', adhoc_firebase_key: str='123') -> dict:
+async def _fetch_fleet_snapshot(account_filter: str='all', per_device_limit: int=100, force_refresh: bool=False, adhoc_firebase_url: str='', adhoc_firebase_key: str='123', numbers_only: bool=False, lite: bool=False) -> dict:
     """Fleet snapshot with a single-flight cache.
 
     The dashboard fires many snapshot endpoints at once (all-numbers,
@@ -525,10 +525,17 @@ async def _fetch_fleet_snapshot(account_filter: str='all', per_device_limit: int
     callers (single-flight) and the result is cached for
     FLEET_CACHE_TTL_SECONDS (15s). Filtered / adhoc fetches bypass the
     cache entirely, exactly as before.
+
+    Modes (only the full mode is cached):
+    - numbers_only=True: skip the messages fetch entirely; devices +
+      numbers are still built from device records and verified slots,
+      messages comes back as [].
+    - lite=True: counts only (see _fetch_fleet_snapshot_lite); no full
+      device/message bodies are fetched at all.
     """
-    cacheable = (not adhoc_firebase_url) and (account_filter in ('all', '', '*')) and (per_device_limit <= 100)
+    cacheable = (not adhoc_firebase_url) and (account_filter in ('all', '', '*')) and (per_device_limit <= 100) and (not numbers_only) and (not lite)
     if not cacheable:
-        return await _fetch_fleet_snapshot_uncached(account_filter, per_device_limit, force_refresh, adhoc_firebase_url, adhoc_firebase_key)
+        return await _fetch_fleet_snapshot_uncached(account_filter, per_device_limit, force_refresh, adhoc_firebase_url, adhoc_firebase_key, numbers_only=numbers_only, lite=lite)
     async with _FLEET_CACHE_LOCK:
         if (not force_refresh) and state._FLEET_CACHE['data'] is not None and (time.monotonic() - state._FLEET_CACHE['ts'] < FLEET_CACHE_TTL_SECONDS):
             return state._FLEET_CACHE['data']
@@ -539,7 +546,84 @@ async def _fetch_fleet_snapshot(account_filter: str='all', per_device_limit: int
         return snap
 
 
-async def _fetch_fleet_snapshot_uncached(account_filter: str='all', per_device_limit: int=100, force_refresh: bool=False, adhoc_firebase_url: str='', adhoc_firebase_key: str='123') -> dict:
+async def _fetch_fleet_snapshot_lite(accounts_to_query: list, verified_rows: list) -> list:
+    """Counts-only fleet probe (lite mode).
+
+    Cheap per-account shallow probes only: the clients node shallow
+    (device keys) + the messages node shallow (message keys per device).
+    No full device/message bodies are ever fetched. `numbers` is the
+    count of distinct verified numbers recorded locally for the
+    account's host — a shallow probe cannot see SIM numbers, so the
+    full snapshot stays the source of truth for the number list itself.
+    Same semaphore (48), per-account timeout and circuit breaker as the
+    full mode.
+    """
+    try:
+        from .telegram_control import DEVICE_NODES
+    except ImportError:
+        from telegram_control import DEVICE_NODES
+    verified_by_host = defaultdict(set)
+    for r_k, _r_id, _r_sim, r_ph in verified_rows or []:
+        ph = _dev_clean_10_digit_phone(r_ph)
+        if ph and ':' in str(r_k):
+            verified_by_host[str(r_k).split(':', 1)[0].lower()].add(ph)
+    client = _get_http_client()
+    sem = asyncio.Semaphore(48)
+
+    async def _shallow(db_url: str, auth: str, node_path: str):
+        try:
+            url = f'{db_url}/{node_path}.json'
+            r = await client.get(url, params={'auth': auth, 'shallow': 'true'} if auth else {'shallow': 'true'})
+            if r.status_code in (401, 403) and auth:
+                r = await client.get(url, params={'shallow': 'true'})
+            if r.status_code == 200 and isinstance(r.json(), dict):
+                return r.json()
+        except Exception:
+            pass
+        return None
+
+    async def _probe_lite_account(acc: dict):
+        slot, host, db_url, auth = acc['slot'], acc['host'], acc['url'], acc['auth']
+        t0 = time.monotonic()
+        if _cb_is_open(host):
+            return {'slot': slot, 'host': host, 'url': db_url, 'status': 'error', 'error': 'circuit-breaker open (recent failures)', 'latency_ms': 0, 'devices': 0, 'messages': 0, 'numbers': 0}
+        async with sem:
+            try:
+                async def _probe():
+                    dev_keys = None
+                    for node in DEVICE_NODES[:5]:
+                        dev_keys = await _shallow(db_url, auth, node)
+                        if dev_keys:
+                            break
+                    dev_count = len(dev_keys or {})
+                    msg_count = 0
+                    msg_keys = await _shallow(db_url, auth, 'messages')
+                    if msg_keys:
+                        dids = list(msg_keys.keys())[:200]
+                        counts = await asyncio.gather(*[_shallow(db_url, auth, f'messages/{quote(str(d), safe="")}') for d in dids], return_exceptions=True)
+                        msg_count = sum(len(c) for c in counts if isinstance(c, dict))
+                    return dev_count, msg_count
+                dev_count, msg_count = await asyncio.wait_for(_probe(), timeout=FLEET_ACCOUNT_TIMEOUT_SECONDS)
+                _cb_record_ok(host)
+                return {'slot': slot, 'host': host, 'url': db_url, 'status': 'ok', 'error': '', 'latency_ms': int((time.monotonic() - t0) * 1000), 'devices': dev_count, 'messages': msg_count, 'numbers': len(verified_by_host.get(host.lower(), set()))}
+            except asyncio.TimeoutError:
+                _cb_record_fail(host)
+                return {'slot': slot, 'host': host, 'url': db_url, 'status': 'error', 'error': f'timeout after {FLEET_ACCOUNT_TIMEOUT_SECONDS:g}s', 'latency_ms': int((time.monotonic() - t0) * 1000), 'devices': 0, 'messages': 0, 'numbers': 0}
+            except Exception as exc:
+                _cb_record_fail(host)
+                return {'slot': slot, 'host': host, 'url': db_url, 'status': 'error', 'error': f'{type(exc).__name__}: {str(exc)[:120]}', 'latency_ms': int((time.monotonic() - t0) * 1000), 'devices': 0, 'messages': 0, 'numbers': 0}
+
+    results = await asyncio.gather(*[_probe_lite_account(a) for a in accounts_to_query], return_exceptions=True)
+    out = []
+    for acc, res in zip(accounts_to_query, results):
+        if isinstance(res, dict):
+            out.append(res)
+        else:
+            out.append({'slot': acc['slot'], 'host': acc['host'], 'url': acc['url'], 'status': 'error', 'error': 'fetch failed', 'latency_ms': 0, 'devices': 0, 'messages': 0, 'numbers': 0})
+    return out
+
+
+async def _fetch_fleet_snapshot_uncached(account_filter: str='all', per_device_limit: int=100, force_refresh: bool=False, adhoc_firebase_url: str='', adhoc_firebase_key: str='123', numbers_only: bool=False, lite: bool=False) -> dict:
     try:
         from .telegram_control import DEVICE_NODES, _device_name, _device_phone, _is_online
     except ImportError:
@@ -587,6 +671,11 @@ async def _fetch_fleet_snapshot_uncached(account_filter: str='all', per_device_l
             if acc_filter_norm == str(acc['slot']) or acc_filter_norm in acc['host'].lower() or acc_filter_norm in acc['url'].lower():
                 filtered_accs.append(acc)
         accounts_to_query = filtered_accs
+    if lite:
+        # Counts-only probe: shallow keys only, no full bodies.
+        lite_status = await _fetch_fleet_snapshot_lite(accounts_to_query, verified_rows)
+        counts = {'accounts': len(accounts_to_query), 'devices': sum((s['devices'] for s in lite_status)), 'messages': sum((s['messages'] for s in lite_status)), 'numbers': sum((s['numbers'] for s in lite_status))}
+        return {'accounts': [{k: s[k] for k in ('slot', 'host', 'url', 'status', 'error', 'latency_ms', 'devices', 'messages')} for s in lite_status], 'devices': [], 'messages': [], 'numbers_items': [], 'counts': counts}
     all_devices = []
     all_messages = []
     numbers_map = {}
@@ -622,7 +711,7 @@ async def _fetch_fleet_snapshot_uncached(account_filter: str='all', per_device_l
                 pass
             return None
 
-        async def _fetch_single_account(acc: dict):
+        async def _fetch_single_account(acc: dict, numbers_only: bool=False):
             slot = acc['slot']
             host = acc['host']
             db_url = acc['url']
@@ -635,6 +724,11 @@ async def _fetch_fleet_snapshot_uncached(account_filter: str='all', per_device_l
                         dev_records = ar
                         break
             msg_records = {}
+            if numbers_only:
+                # numbers_only mode: skip the messages fetch entirely (no
+                # /messages.json reads, no message parsing) — devices +
+                # verified numbers are still built from device records.
+                return (slot, host, db_url, dev_records, msg_records)
             try:
                 shallow_url = f'{db_url}/messages.json'
                 sr = await client.get(shallow_url, params={'auth': auth, 'shallow': 'true'} if auth else {'shallow': 'true'})
@@ -673,7 +767,7 @@ async def _fetch_fleet_snapshot_uncached(account_filter: str='all', per_device_l
                 return (acc['slot'], host, acc['url'], {}, {}, 'circuit-breaker open (recent failures)', 0)
             async with _fleet_sem:
                 try:
-                    res = await asyncio.wait_for(_fetch_single_account(acc), timeout=FLEET_ACCOUNT_TIMEOUT_SECONDS)
+                    res = await asyncio.wait_for(_fetch_single_account(acc, numbers_only), timeout=FLEET_ACCOUNT_TIMEOUT_SECONDS)
                     _cb_record_ok(host)
                     return (*res, '', int((time.monotonic() - _t0) * 1000))
                 except asyncio.TimeoutError:

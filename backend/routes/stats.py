@@ -5,7 +5,6 @@ monolith: same routes, same order, same responses.
 """
 
 from core import state
-from core.auth import require_dashboard_auth
 from core.config import APP_STARTED_AT
 from core.db import DB_PATH
 from core.db import db_conn
@@ -22,7 +21,7 @@ from core.models import SystemSettingRequest
 from core.telegram_send import _get_blocked_providers
 from core.telegram_send import _is_provider_blocked
 from datetime import datetime, timezone, timedelta
-from fastapi import FastAPI, HTTPException, Request, Depends, Header
+from fastapi import FastAPI, HTTPException, Request, Header
 from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
 from pathlib import Path
 from typing import List, Optional, Dict, Any
@@ -39,7 +38,7 @@ from fastapi import APIRouter
 router = APIRouter()
 
 
-@router.get('/api/stats', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/stats')
 async def analytics_stats():
     with db_conn() as conn:
         total_checks = conn.execute('SELECT COUNT(*) FROM check_cache').fetchone()[0]
@@ -54,7 +53,7 @@ async def analytics_stats():
         notes = conn.execute('SELECT COUNT(*) FROM device_notes').fetchone()[0]
     return {'ok': True, 'uptime_seconds': round(time.monotonic() - APP_STARTED_AT, 2), 'checks': {'total': total_checks, 'active': active_checks, 'empty': empty_checks, 'top_services': [{'service': r[0], 'count': r[1]} for r in top_services]}, 'firebase': {'accounts': accounts, 'seen_sms': seen_sms, 'telegram_deliveries': deliveries, 'watched_devices': watches, 'aliases': aliases, 'notes': notes}}
 
-@router.get('/api/export/checks.csv', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/export/checks.csv')
 async def export_checks_csv():
     with db_conn() as conn:
         rows = conn.execute('SELECT service, number, verdict, operator, is_registered, in_database, checked_at FROM check_cache ORDER BY checked_at DESC').fetchall()
@@ -66,7 +65,7 @@ async def export_checks_csv():
     audit_event('export.checks_csv', f'rows={len(rows)}')
     return StreamingResponse(iter([buf.getvalue()]), media_type='text/csv', headers={'Content-Disposition': 'attachment; filename="prox_checks_export.csv"'})
 
-@router.get('/api/export/audit.csv', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/export/audit.csv')
 async def export_audit_csv():
     with db_conn() as conn:
         rows = conn.execute('SELECT id, at, actor, action, detail FROM audit_log ORDER BY id DESC LIMIT 2000').fetchall()
@@ -77,7 +76,7 @@ async def export_audit_csv():
     buf.seek(0)
     return StreamingResponse(iter([buf.getvalue()]), media_type='text/csv', headers={'Content-Disposition': 'attachment; filename="prox_audit_export.csv"'})
 
-@router.get('/api/ops/db-info', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/ops/db-info')
 async def db_info():
     p = Path(DB_PATH)
     size_bytes = p.stat().st_size if p.exists() else 0
@@ -85,7 +84,7 @@ async def db_info():
         journal = conn.execute('PRAGMA journal_mode').fetchone()[0]
     return {'ok': True, 'db_size_bytes': size_bytes, 'journal_mode': journal}
 
-@router.post('/api/ops/vacuum', dependencies=[Depends(require_dashboard_auth)])
+@router.post('/api/ops/vacuum')
 async def ops_vacuum():
     from datetime import datetime, timezone, timedelta
     cutoff = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()
@@ -97,7 +96,7 @@ async def ops_vacuum():
     audit_event('ops.vacuum', f'expired_cache_removed={expired}')
     return {'ok': True, 'expired_cache_removed': expired, 'db_size_bytes': size_bytes}
 
-@router.get('/api/presets', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/presets')
 async def list_presets():
     with db_conn() as conn:
         rows = conn.execute('SELECT name, services_json, updated_at FROM check_presets ORDER BY name').fetchall()
@@ -110,7 +109,7 @@ async def list_presets():
         presets.append({'name': name, 'services': svcs, 'updated_at': updated_at})
     return {'ok': True, 'presets': presets}
 
-@router.put('/api/presets', dependencies=[Depends(require_dashboard_auth)])
+@router.put('/api/presets')
 async def save_preset(payload: PresetSaveRequest):
     from datetime import datetime, timezone
     name = payload.name.strip()[:50]
@@ -121,20 +120,20 @@ async def save_preset(payload: PresetSaveRequest):
     audit_event('preset.save', f'{name} ({len(svcs)} services)')
     return {'ok': True, 'name': name, 'services': svcs}
 
-@router.delete('/api/presets/{name}', dependencies=[Depends(require_dashboard_auth)])
+@router.delete('/api/presets/{name}')
 async def delete_preset(name: str):
     with db_conn() as conn:
         cur = conn.execute('DELETE FROM check_presets WHERE name=?', (name.strip(),))
     return {'ok': True, 'deleted': cur.rowcount > 0}
 
-@router.get('/api/settings', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/settings')
 async def get_system_settings():
     with db_conn() as conn:
         rows = conn.execute('SELECT key, value, updated_at FROM system_settings').fetchall()
     settings = {r[0]: r[1] for r in rows}
     return {'ok': True, 'settings': settings, 'alerts_paused': settings.get('alerts_paused', '0') in ('1', 'true', 'on')}
 
-@router.put('/api/settings', dependencies=[Depends(require_dashboard_auth)])
+@router.put('/api/settings')
 async def update_system_setting(payload: SystemSettingRequest):
     from datetime import datetime, timezone
     k = payload.key.strip()[:60]
@@ -144,7 +143,7 @@ async def update_system_setting(payload: SystemSettingRequest):
     audit_event('settings.update', f'{k}={v}')
     return {'ok': True, 'key': k, 'value': v}
 
-@router.get('/api/export/snapshot.json', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/export/snapshot.json')
 async def export_snapshot_json():
     with db_conn() as conn:
         aliases = [{'device_key': r[0], 'alias': r[1]} for r in conn.execute('SELECT device_key, alias FROM device_aliases').fetchall()]
@@ -156,7 +155,7 @@ async def export_snapshot_json():
         all_row = conn.execute('SELECT all_selected FROM telegram_provider_state WHERE id=1').fetchone()
     return {'version': 'PRO_X_V7_ULTIMATE', 'aliases': aliases, 'tags': tags, 'notes': notes, 'watches': watches, 'presets': presets, 'providers': providers, 'all_providers': bool(all_row and all_row[0])}
 
-@router.post('/api/import/snapshot', dependencies=[Depends(require_dashboard_auth)])
+@router.post('/api/import/snapshot')
 async def import_snapshot_json(payload: SnapshotImportRequest):
     from datetime import datetime, timezone
     now = datetime.now(timezone.utc).isoformat()
@@ -190,7 +189,7 @@ async def import_snapshot_json(payload: SnapshotImportRequest):
     audit_event('snapshot.import', f'aliases={len(payload.aliases)} tags={len(payload.tags)} presets={len(payload.presets)}')
     return {'ok': True}
 
-@router.get('/api/v2/analytics/overview', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/v2/analytics/overview')
 async def get_analytics_overview():
     """Return enhanced analytics: check counts, forward stats, SMS feed metrics."""
     now = datetime.now(timezone.utc)
@@ -205,7 +204,7 @@ async def get_analytics_overview():
         top_services = conn.execute('SELECT service, COUNT(*) as cnt FROM check_cache GROUP BY service ORDER BY cnt DESC LIMIT 10').fetchall()
     return {'total_checks': total_checks, 'active_last_24h': active_today, 'verdict_active': active_numbers, 'verdict_empty': empty_numbers, 'call_forward_commands': forward_commands, 'sms_events_total': sms_events, 'firebase_accounts': devices_count, 'top_services': [{'service': r[0], 'count': r[1]} for r in top_services], 'generated_at': now.isoformat()}
 
-@router.get('/api/v2/analytics/timeline', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/v2/analytics/timeline')
 async def get_check_timeline(hours: int=24):
     """Return checks-per-hour timeline for the last N hours."""
     now = datetime.now(timezone.utc)
@@ -214,7 +213,7 @@ async def get_check_timeline(hours: int=24):
         rows = conn.execute('SELECT substr(checked_at,1,13) as hr, COUNT(*) as cnt FROM check_cache WHERE checked_at >= ? GROUP BY hr ORDER BY hr', (cutoff,)).fetchall()
     return {'timeline': [{'hour': r[0], 'count': r[1]} for r in rows]}
 
-@router.get('/api/v3/analytics/overview', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/v3/analytics/overview')
 async def v3_analytics_overview():
     """Extended analytics: check rates, forward stats, SMS metrics, device counts."""
     now = datetime.now(timezone.utc)
@@ -234,7 +233,7 @@ async def v3_analytics_overview():
         avg_ms = round(statistics.mean([r[0] for r in recent_resp]), 1) if recent_resp else 0
     return {'total_checks': total_checks, 'verdict_active': active_numbers, 'verdict_empty': empty_numbers, 'active_last_24h': checks_24h, 'call_forward_commands': fwd_commands, 'forward_active_devices': fwd_active, 'sms_events_total': sms_feed, 'sms_stored_total': sms_stored, 'otp_captured': otp_captured, 'firebase_accounts': fb_accounts, 'avg_check_response_ms': avg_ms, 'top_services': [{'service': r[0], 'count': r[1]} for r in top_services], 'generated_at': now.isoformat()}
 
-@router.get('/api/v3/analytics/timeline', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/v3/analytics/timeline')
 async def v3_analytics_timeline(hours: int=24):
     """Hourly check counts for the last N hours."""
     now = datetime.now(timezone.utc)
@@ -243,7 +242,7 @@ async def v3_analytics_timeline(hours: int=24):
         rows = conn.execute('SELECT substr(checked_at,1,13) hr, COUNT(*) cnt FROM check_cache WHERE checked_at>=? GROUP BY hr ORDER BY hr', (cutoff,)).fetchall()
     return {'timeline': [{'hour': r[0], 'count': r[1]} for r in rows], 'hours': hours}
 
-@router.get('/api/v3/analytics/forward-stats', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/v3/analytics/forward-stats')
 async def v3_forward_stats():
     """Call forwarding command analytics by action and status."""
     with db_conn() as conn:
@@ -252,7 +251,7 @@ async def v3_forward_stats():
         recent = conn.execute('SELECT device_key, action, forward_number, sim, issued_at, status FROM call_forward_log ORDER BY issued_at DESC LIMIT 20').fetchall()
     return {'by_action': [{'action': r[0], 'total': r[1], 'sent': r[2]} for r in by_action], 'top_devices': [{'device_key': r[0], 'commands': r[1]} for r in by_device], 'recent': [{'device_key': r[0], 'action': r[1], 'number': r[2], 'sim': r[3], 'issued_at': r[4], 'status': r[5]} for r in recent]}
 
-@router.get('/api/v3/analytics/sms-stats', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/v3/analytics/sms-stats')
 async def v3_sms_stats():
     """SMS analytics: volume by device, top senders, OTP rate."""
     with db_conn() as conn:
@@ -263,7 +262,7 @@ async def v3_sms_stats():
         with_otp = conn.execute('SELECT COUNT(*) FROM sms_body_store WHERE has_otp=1').fetchone()[0]
     return {'total': total, 'with_otp': with_otp, 'otp_rate': round(with_otp / total * 100, 1) if total else 0, 'by_device': [{'device_key': r[0], 'count': r[1]} for r in by_device], 'top_senders': [{'sender': r[0], 'count': r[1]} for r in top_senders], 'hourly_24h': [{'hour': r[0], 'count': r[1], 'otps': r[2]} for r in hourly]}
 
-@router.get('/api/v3/numbers/check-history', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/v3/numbers/check-history')
 async def v3_number_check_history(number: str, limit: int=50):
     """Full check history for a specific number including response times."""
     with db_conn() as conn:
@@ -271,7 +270,7 @@ async def v3_number_check_history(number: str, limit: int=50):
         cached = conn.execute('SELECT service,verdict,operator,checked_at FROM check_cache WHERE number=?', (re.sub('\\D', '', number),)).fetchall()
     return {'number': number, 'rate_history': [{'number': r[0], 'service': r[1], 'at': r[2], 'verdict': r[3], 'ms': r[4]} for r in rows], 'cache_entries': [{'service': r[0], 'verdict': r[1], 'operator': r[2], 'at': r[3]} for r in cached]}
 
-@router.get('/api/v3/export/call-forward-log.csv', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/v3/export/call-forward-log.csv')
 async def v3_export_cf_log():
     """Export call forwarding log as CSV."""
     with db_conn() as conn:
@@ -282,7 +281,7 @@ async def v3_export_cf_log():
     w.writerows(rows)
     return StreamingResponse(iter([buf.getvalue()]), media_type='text/csv', headers={'Content-Disposition': 'attachment;filename=call_forward_log.csv'})
 
-@router.get('/api/v3/export/sms-bodies.csv', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/v3/export/sms-bodies.csv')
 async def v3_export_sms_bodies():
     """Export stored SMS bodies as CSV."""
     with db_conn() as conn:
@@ -293,7 +292,7 @@ async def v3_export_sms_bodies():
     w.writerows(rows)
     return StreamingResponse(iter([buf.getvalue()]), media_type='text/csv', headers={'Content-Disposition': 'attachment;filename=sms_bodies.csv'})
 
-@router.post('/api/v3/import/snapshot', dependencies=[Depends(require_dashboard_auth)])
+@router.post('/api/v3/import/snapshot')
 async def v3_import_snapshot(request: Request):
     """Import a previously exported snapshot JSON — restores aliases, notes, tags."""
     try:
@@ -321,7 +320,7 @@ async def v3_import_snapshot(request: Request):
     audit_event('snapshot.import', f'aliases={imported['aliases']} notes={imported['notes']} tags={imported['tags']}')
     return {'ok': True, 'imported': imported}
 
-@router.get('/api/v3/export/sms-full.csv', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/v3/export/sms-full.csv')
 async def v3_export_sms_full(otp_only: bool=False, online_only: bool=False, limit: int=2000):
     """Export SMS with full bodies, OTP, bank/card flags, device phone."""
     from fastapi.responses import StreamingResponse as SR
@@ -342,7 +341,7 @@ async def v3_export_sms_full(otp_only: bool=False, online_only: bool=False, limi
     audit_event('export.sms_full_csv', f'rows={len(msgs)} otp_only={otp_only}')
     return SR(iter([buf.getvalue()]), media_type='text/csv', headers={'Content-Disposition': 'attachment; filename="sms_full.csv"'})
 
-@router.get('/api/v3/numbers/intelligence', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/v3/numbers/intelligence')
 async def v3_number_intelligence(number: str):
     """Full intelligence report for a number: all check history, SMS mentions, devices."""
     num = re.sub('\\D', '', number)
@@ -365,14 +364,14 @@ async def v3_number_intelligence(number: str):
         pass
     return {'number': num10, 'number_e164': f'+91{num10}', 'telecom': telecom, 'check_history': [{'service': r[0], 'verdict': r[1], 'operator': r[2], 'is_registered': r[3], 'in_database': r[4], 'at': r[5]} for r in checks], 'rate_history': [{'service': r[0], 'at': r[1], 'verdict': r[2], 'ms': r[3]} for r in rate_hist], 'sms_mentions': mentions, 'device_owners': owners, 'summary': {'total_checks': len(checks), 'last_verdict': checks[0][1] if checks else None, 'last_operator': checks[0][2] if checks else None, 'sms_mentions': len(mentions), 'device_owners': len(owners)}}
 
-@router.get('/api/v3/dashboard/config', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/v3/dashboard/config')
 async def v3_get_dashboard_config():
     """Return dashboard preferences stored in system_settings."""
     with db_conn() as conn:
         rows = conn.execute("SELECT key,value FROM system_settings WHERE key LIKE 'dashboard.%'").fetchall()
     return {'config': {r[0].replace('dashboard.', ''): r[1] for r in rows}}
 
-@router.put('/api/v3/dashboard/config', dependencies=[Depends(require_dashboard_auth)])
+@router.put('/api/v3/dashboard/config')
 async def v3_set_dashboard_config(request: Request):
     """Persist arbitrary dashboard config key-value pairs."""
     body = await request.json()
@@ -385,7 +384,7 @@ async def v3_set_dashboard_config(request: Request):
             conn.execute('INSERT INTO system_settings(key,value,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at', (safe_key, str(v)[:500], now))
     return {'ok': True, 'saved': len(body)}
 
-@router.get('/api/v3/health/extended', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/v3/health/extended')
 async def v3_health_extended():
     """Extended health check with component status and latency probes."""
     import sqlite3 as _sq3
@@ -425,13 +424,13 @@ async def v3_health_extended():
     report['components']['firebase_worker'] = {'ok': bool(state._worker_is_leader), 'is_leader': bool(state._worker_is_leader), 'task_alive': bool(state._firebase_worker_task and (not state._firebase_worker_task.done()))}
     return report
 
-@router.get('/api/v3/accounts/favorites', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/v3/accounts/favorites')
 async def v3_list_favorite_accounts():
     with db_conn() as conn:
         rows = conn.execute('SELECT url_key, url, updated_at FROM favorite_accounts ORDER BY updated_at DESC').fetchall()
     return {'favorites': [{'url_key': r[0], 'url': r[1], 'updated_at': r[2]} for r in rows]}
 
-@router.post('/api/v3/accounts/favorites/toggle', dependencies=[Depends(require_dashboard_auth)])
+@router.post('/api/v3/accounts/favorites/toggle')
 async def v3_toggle_favorite_account(req: FavoriteAccountToggleRequest):
     clean = req.url.strip().rstrip('/')
     key = clean.lower()
@@ -446,7 +445,7 @@ async def v3_toggle_favorite_account(req: FavoriteAccountToggleRequest):
             fav = True
     return {'ok': True, 'url': clean, 'url_key': key, 'favorite': fav}
 
-@router.get('/api/v3/performance', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/v3/performance')
 async def v3_performance_telemetry():
     now_mono = time.monotonic()
     open_cb = [h for h, st in state._HOST_CIRCUIT_BREAKER.items() if now_mono < st.get('until', 0.0)]
@@ -460,7 +459,7 @@ async def v3_performance_telemetry():
         pass
     return {'ok': True, 'delta_seq': state._DELTA_STATE['seq'], 'cached_devices': len(state._DELTA_STATE['devices']), 'cached_messages': len(state._DELTA_STATE['messages']), 'active_sse_clients': len(state._DELTA_STATE['subscribers']), 'circuit_breaker_open_hosts': open_cb, 'blocked_providers_count': blk_cnt, 'favorite_accounts_count': fav_cnt, 'http_pool_active': state._SHARED_HTTP_CLIENT is not None and (not state._SHARED_HTTP_CLIENT.is_closed), 'uptime_seconds': round(now_mono - APP_STARTED_AT, 1)}
 
-@router.post('/api/v3/maintenance/purge', dependencies=[Depends(require_dashboard_auth)])
+@router.post('/api/v3/maintenance/purge')
 async def v3_maintenance_purge(days: int=30):
     days = max(1, min(int(days or 30), 365))
     cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()

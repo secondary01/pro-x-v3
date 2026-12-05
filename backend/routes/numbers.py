@@ -37,11 +37,10 @@ import time
 from urllib.parse import urlparse
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, HTTPException
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
 
-from core.auth import require_dashboard_auth
 from core.db import db_conn
 from core.helpers import _now_iso
 
@@ -220,7 +219,7 @@ class NumbersUploadRequest(BaseModel):
     text: str = ""
 
 
-@router.get("/api/numbers/status", dependencies=[Depends(require_dashboard_auth)])
+@router.get("/api/numbers/status")
 async def numbers_status():
     db_url, _sa, node = _numbers_config()
     if not db_url:
@@ -248,14 +247,17 @@ async def numbers_status():
     }
 
 
-@router.get("/api/numbers", dependencies=[Depends(require_dashboard_auth)])
-async def numbers_list():
+@router.get("/api/numbers")
+async def numbers_list(limit: int=0, offset: int=0):
     db_url, sa, node = _numbers_config()
     if not db_url:
         return {
             "ok": True,
             "configured": False,
             "total": 0,
+            "limit": max(0, int(limit or 0)),
+            "offset": max(0, int(offset or 0)),
+            "returned": 0,
             "numbers": [],
             "message": "Firebase not configured. Set FIREBASE_DB_URL and FIREBASE_SERVICE_ACCOUNT_JSON on the server.",
         }
@@ -292,10 +294,14 @@ async def numbers_list():
                 it["last_otp_at"] = p["at"]
                 it["last_otp_sender"] = p["sender"]
                 it["otp_source"] = "panel"
-    return {"ok": True, "configured": True, "total": len(items), "numbers": items}
+    # Pagination (limit=0 keeps the old behaviour: return everything).
+    limit_n = max(0, int(limit or 0))
+    offset_n = max(0, int(offset or 0))
+    page = items[offset_n:offset_n + limit_n] if limit_n else items[offset_n:]
+    return {"ok": True, "configured": True, "total": len(items), "limit": limit_n, "offset": offset_n, "returned": len(page), "numbers": page}
 
 
-@router.post("/api/numbers/upload", dependencies=[Depends(require_dashboard_auth)])
+@router.post("/api/numbers/upload")
 async def numbers_upload(payload: NumbersUploadRequest):
     db_url, sa, node = _numbers_config()
     if not db_url:
@@ -331,7 +337,7 @@ async def numbers_upload(payload: NumbersUploadRequest):
     return {"ok": True, "added": len(to_add), "already_present": already, "invalid": invalid[:50]}
 
 
-@router.delete("/api/numbers/{number}", dependencies=[Depends(require_dashboard_auth)])
+@router.delete("/api/numbers/{number}")
 async def numbers_delete(number: str):
     db_url, sa, node = _numbers_config()
     if not db_url:
@@ -344,7 +350,7 @@ async def numbers_delete(number: str):
     return {"ok": True, "deleted": num}
 
 
-@router.get("/api/numbers/export", dependencies=[Depends(require_dashboard_auth)])
+@router.get("/api/numbers/export")
 async def numbers_export(format: str = "txt"):
     db_url, sa, node = _numbers_config()
     if not db_url:

@@ -14,7 +14,7 @@ from core.helpers import _now_iso
 from core.helpers import _publish_delta
 from core.helpers import extract_otp
 from core.models import TelegramSmsEvent
-from fastapi import FastAPI, HTTPException, Request, Depends, Header
+from fastapi import FastAPI, HTTPException, Request, Header
 import asyncio
 import hashlib
 import httpx

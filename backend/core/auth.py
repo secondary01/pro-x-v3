@@ -4,7 +4,7 @@ Split from backend/app.py (see SPLIT_PLAN.md). Behaviour identical to the
 monolith: same routes, same order, same responses.
 """
 
-from fastapi import FastAPI, HTTPException, Request, Depends, Header
+from fastapi import FastAPI, HTTPException, Request, Header
 import os
 import secrets
 

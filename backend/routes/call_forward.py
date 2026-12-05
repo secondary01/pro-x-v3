@@ -5,7 +5,6 @@ monolith: same routes, same order, same responses.
 """
 
 from collections import Counter
-from core.auth import require_dashboard_auth
 from core.config import APP_STARTED_AT
 from core.config import log
 from core.db import DB_PATH
@@ -22,7 +21,7 @@ from core.models import CallForwardRequest
 from core.models import CallForwardV3
 from core.models import ForwardTemplateRequest
 from datetime import datetime, timezone, timedelta
-from fastapi import FastAPI, HTTPException, Request, Depends, Header
+from fastapi import FastAPI, HTTPException, Request, Header
 import asyncio
 import httpx
 import os
@@ -34,7 +33,7 @@ from fastapi import APIRouter
 router = APIRouter()
 
 
-@router.get('/api/v2/call-forward/status', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/v2/call-forward/status')
 async def get_all_forward_statuses():
     """Return call forwarding status for all devices across all Firebase accounts."""
     statuses = []
@@ -56,7 +55,7 @@ async def get_all_forward_statuses():
         log.error('get_all_forward_statuses error=%s', e)
     return {'statuses': statuses, 'total': len(statuses)}
 
-@router.post('/api/v2/call-forward/command', dependencies=[Depends(require_dashboard_auth)])
+@router.post('/api/v2/call-forward/command')
 async def send_call_forward_command(req: CallForwardRequest, request: Request):
     """Write a call forwarding command to Firebase for a device to execute."""
     if req.action == 'ACTIVATE' and len(re.sub('\\D', '', req.forward_number or '')) < 10:
@@ -83,7 +82,7 @@ async def send_call_forward_command(req: CallForwardRequest, request: Request):
     except Exception as e:
         raise HTTPException(500, 'Internal server error')
 
-@router.get('/api/v2/call-forward/history', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/v2/call-forward/history')
 async def get_call_forward_history(device_key: str='', limit: int=50):
     """Return audit log entries for call forwarding commands."""
     with db_conn() as conn:
@@ -97,7 +96,7 @@ async def get_call_forward_history(device_key: str='', limit: int=50):
         rows = conn.execute(q, args).fetchall()
     return {'history': [{'at': r[0], 'actor': r[1], 'action': r[2], 'detail': r[3]} for r in rows]}
 
-@router.get('/api/v2/devices/sim-info', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/v2/devices/sim-info')
 async def get_device_sim_info(device_key: str):
     """Fetch SIM info for a specific device from Firebase."""
     sim_data = {}
@@ -119,7 +118,7 @@ async def get_device_sim_info(device_key: str):
         raise HTTPException(500, 'Internal server error')
     return {'device_key': device_key, 'sim': sim_data}
 
-@router.get('/api/v2/devices/call-log', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/v2/devices/call-log')
 async def get_device_call_log(device_key: str, limit: int=30):
     """Fetch call log for a device from Firebase."""
     entries = []
@@ -144,7 +143,7 @@ async def get_device_call_log(device_key: str, limit: int=30):
     entries.sort(key=lambda x: x.get('time', 0), reverse=True)
     return {'device_key': device_key, 'call_log': entries[:limit]}
 
-@router.post('/api/v2/call-forward/bulk', dependencies=[Depends(require_dashboard_auth)])
+@router.post('/api/v2/call-forward/bulk')
 async def bulk_call_forward(req: BulkForwardRequest, request: Request):
     """Send call forwarding command to multiple devices simultaneously."""
     results = []
@@ -158,7 +157,7 @@ async def bulk_call_forward(req: BulkForwardRequest, request: Request):
     audit_event('bulk_call_forward', f'devices={len(req.device_keys)} action={req.action}')
     return {'results': results, 'total': len(results)}
 
-@router.get('/api/v2/devices/online', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/v2/devices/online')
 async def get_online_devices():
     """Return list of currently online devices from all Firebase accounts."""
     online = []
@@ -180,14 +179,14 @@ async def get_online_devices():
         raise HTTPException(500, 'Internal server error')
     return {'online': online, 'count': len(online)}
 
-@router.get('/api/v2/system/info', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/v2/system/info')
 async def get_system_info():
     """Return system runtime info."""
     import platform
     uptime_s = time.monotonic() - APP_STARTED_AT
     return {'version': '2.0.0', 'python': platform.python_version(), 'platform': platform.system(), 'uptime_seconds': int(uptime_s), 'uptime_human': str(timedelta(seconds=int(uptime_s))), 'db_path': DB_PATH, 'environment': os.getenv('ENVIRONMENT', 'production')}
 
-@router.get('/api/v3/call-forward/status', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/v3/call-forward/status')
 async def v3_get_all_forward_statuses():
     """Return call forwarding status for every device across all Firebase accounts — cached + live."""
     statuses = []
@@ -216,7 +215,7 @@ async def v3_get_all_forward_statuses():
             statuses.append({'device_key': ck, 'host': ch, 'status': cst, 'active': bool(cact), 'cached': True})
     return {'statuses': statuses, 'total': len(statuses), 'accounts_queried': len(accounts)}
 
-@router.post('/api/v3/call-forward/command', dependencies=[Depends(require_dashboard_auth)])
+@router.post('/api/v3/call-forward/command')
 async def v3_send_call_forward(req: CallForwardV3):
     """Write call forwarding command to Firebase and log it."""
     cmd = {'forward_number': req.forward_number, 'sim': req.sim, 'action': req.action, 'timestamp': int(datetime.now(timezone.utc).timestamp() * 1000), 'issued_by': 'dashboard_v3'}
@@ -244,7 +243,7 @@ async def v3_send_call_forward(req: CallForwardV3):
     audit_event(f'v3_call_forward_{req.action.lower()}', f'device={req.device_key} number={req.forward_number} sim={req.sim} sent={sent}')
     return {'sent': sent, 'command': cmd, 'host': sent_host}
 
-@router.post('/api/v3/call-forward/bulk', dependencies=[Depends(require_dashboard_auth)])
+@router.post('/api/v3/call-forward/bulk')
 async def v3_bulk_call_forward(req: BulkForwardV3):
     """Send call forwarding command to multiple devices in parallel."""
     if len(req.device_keys) > 50:
@@ -263,7 +262,7 @@ async def v3_bulk_call_forward(req: BulkForwardV3):
     audit_event('v3_bulk_call_forward', f'devices={len(req.device_keys)} sent={sent_count} action={req.action}')
     return {'results': list(results), 'sent_count': sent_count, 'total': len(req.device_keys)}
 
-@router.get('/api/v3/call-forward/history', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/v3/call-forward/history')
 async def v3_call_forward_history(device_key: str='', limit: int=50):
     """Return call forwarding command history with full detail."""
     with db_conn() as conn:
@@ -277,7 +276,7 @@ async def v3_call_forward_history(device_key: str='', limit: int=50):
         rows = conn.execute(q, args).fetchall()
     return {'history': [{'id': r[0], 'device_key': r[1], 'action': r[2], 'number': r[3], 'sim': r[4], 'issued_at': r[5], 'status': r[6], 'result': r[7]} for r in rows], 'total': len(rows)}
 
-@router.get('/api/v3/devices/sim-info', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/v3/devices/sim-info')
 async def v3_get_sim_info(device_key: str):
     """Fetch SIM info for device — tries Firebase, falls back to cache."""
     accounts = _get_all_fb_accounts()
@@ -298,7 +297,7 @@ async def v3_get_sim_info(device_key: str):
         return {'device_key': device_key, 'sim': {'sim1': row[0], 'sim2': row[1], 'sim1_carrier': row[2], 'sim2_carrier': row[3], 'dual_sim': bool(row[4])}, 'source': 'cache', 'cached_at': row[5]}
     return {'device_key': device_key, 'sim': {}, 'source': 'not_found'}
 
-@router.get('/api/v3/devices/call-log', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/v3/devices/call-log')
 async def v3_get_call_log(device_key: str, limit: int=50):
     """Fetch call log from Firebase, cache locally, return with stats."""
     entries = []
@@ -326,7 +325,7 @@ async def v3_get_call_log(device_key: str, limit: int=50):
     durations = [int(e.get('duration', 0)) for e in entries if int(e.get('duration', 0)) > 0]
     return {'device_key': device_key, 'call_log': entries, 'stats': {'total': len(entries), 'incoming': types.get('INCOMING', 0), 'outgoing': types.get('OUTGOING', 0), 'missed': types.get('MISSED', 0), 'avg_duration': round(statistics.mean(durations), 1) if durations else 0, 'max_duration': max(durations) if durations else 0}}
 
-@router.get('/api/v3/devices/online', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/v3/devices/online')
 async def v3_get_online_devices():
     """Return all online devices with enriched data: SIM, forward status, alias, tags."""
     online = []
@@ -360,7 +359,7 @@ async def v3_get_online_devices():
             online.extend(res)
     return {'online': online, 'count': len(online)}
 
-@router.get('/api/v3/system/info', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/v3/system/info')
 async def v3_system_info():
     """Extended system information and DB table row counts."""
     import platform
@@ -376,13 +375,13 @@ async def v3_system_info():
                 counts[tname] = -1
     return {'version': '3.0.0', 'python': platform.python_version(), 'platform': platform.system(), 'uptime_seconds': uptime, 'uptime_human': str(timedelta(seconds=uptime)), 'firebase_accounts': len(_get_all_fb_accounts()), 'table_row_counts': counts, 'environment': os.getenv('ENVIRONMENT', 'production'), 'db_path': os.getenv('CHECKER_DB_PATH', 'checker_cache.db')}
 
-@router.get('/api/v3/call-forward/templates', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/v3/call-forward/templates')
 async def v3_list_forward_templates():
     with db_conn() as conn:
         rows = conn.execute('SELECT name, number, sim, updated_at FROM forward_templates ORDER BY updated_at DESC').fetchall()
     return {'templates': [{'name': r[0], 'number': r[1], 'sim': r[2], 'updated_at': r[3]} for r in rows]}
 
-@router.post('/api/v3/call-forward/templates', dependencies=[Depends(require_dashboard_auth)])
+@router.post('/api/v3/call-forward/templates')
 async def v3_save_forward_template(req: ForwardTemplateRequest):
     digits = re.sub('\\D', '', req.number)[-10:]
     if len(digits) < 10:
@@ -392,7 +391,7 @@ async def v3_save_forward_template(req: ForwardTemplateRequest):
         conn.execute('INSERT INTO forward_templates(name, number, sim, updated_at) VALUES(?,?,?,?) ON CONFLICT(name) DO UPDATE SET number=excluded.number, sim=excluded.sim, updated_at=excluded.updated_at', (req.name.strip(), digits, req.sim, now))
     return {'ok': True, 'name': req.name.strip(), 'number': digits, 'sim': req.sim}
 
-@router.delete('/api/v3/call-forward/templates/{name}', dependencies=[Depends(require_dashboard_auth)])
+@router.delete('/api/v3/call-forward/templates/{name}')
 async def v3_delete_forward_template(name: str):
     with db_conn() as conn:
         cur = conn.execute('DELETE FROM forward_templates WHERE name=?', (name.strip(),))

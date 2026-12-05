@@ -16299,7 +16299,7 @@ async function al(_message) { return false; }
                 const next = toggleStarredDevice(devId);
                 setStarredIds(next);
             };
-            const [d, S] = jt.useState([]), [f, p] = jt.useState(!0), [h, o] = jt.useState(!1), [x, T] = jt.useState(null), [w, C] = jt.useState("all"), [v, E] = jt.useState("new"), [g, z] = jt.useState(""), [N, k] = jt.useState(""), [M, H] = jt.useState(""), [L, nt] = jt.useState(new Date), [smsNotice, setSmsNotice] = jt.useState(null), devicesRef = jt.useRef(d), smsBaselineReady = jt.useRef(!1), sessionStartedAt = jt.useRef(Date.now()), smsNoticeTimer = jt.useRef(null), smsSwipeStart = jt.useRef(null), smsNoticeSwipe = jt.useRef(false), notifiedSms = jt.useRef(new Set), smsFetchInFlight = jt.useRef(new Set), atInFlight = jt.useRef(false), V = jt.useRef(0), ot = jt.useRef(null), $ = jt.useRef(null), ht = jt.useRef(new Set), resumeRestoreAttempted = jt.useRef(false), resumeReady = jt.useRef(false), resumeSkipSave = jt.useRef(false), xt = jt.useCallback(U => {
+            const [d, S] = jt.useState([]), [f, p] = jt.useState(!0), [h, o] = jt.useState(!1), [x, T] = jt.useState(null), [w, C] = jt.useState("all"), [v, E] = jt.useState("new"), [g, z] = jt.useState(""), [N, k] = jt.useState(""), [M, H] = jt.useState(""), [L, nt] = jt.useState(new Date), [smsNotice, setSmsNotice] = jt.useState(null), [devPage, setDevPage] = jt.useState(1), [smsPage, setSmsPage] = jt.useState(1), devicesRef = jt.useRef(d), smsBaselineReady = jt.useRef(!1), sessionStartedAt = jt.useRef(Date.now()), smsNoticeTimer = jt.useRef(null), smsSwipeStart = jt.useRef(null), smsNoticeSwipe = jt.useRef(false), notifiedSms = jt.useRef(new Set), smsFetchInFlight = jt.useRef(new Set), atInFlight = jt.useRef(false), V = jt.useRef(0), ot = jt.useRef(null), $ = jt.useRef(null), ht = jt.useRef(new Set), resumeRestoreAttempted = jt.useRef(false), resumeReady = jt.useRef(false), resumeSkipSave = jt.useRef(false), xt = jt.useCallback(U => {
                 k(U), setTimeout(() => k(""), 3500)
             }, []), D = jt.useCallback(async (U, J) => {
                 const devObj = typeof U === "object" ? U : null;
@@ -16624,6 +16624,7 @@ async function al(_message) { return false; }
                 resumeSkipSave.current = true;
                 resumeReady.current = true;
             }, [d]);
+            jt.useEffect(() => { setDevPage(1); setSmsPage(1); }, [w, v, g]);
             jt.useEffect(() => {
                 if (!resumeReady.current) return;
                 if (resumeSkipSave.current) { resumeSkipSave.current = false; return; }
@@ -17250,7 +17251,7 @@ async function al(_message) { return false; }
                                         }), h ? "Refreshing…" : "Refresh"]
                                     })]
                                 })]
-                            }), allSms.map((msg, idx) => {
+                            }), allSms.slice((smsPage - 1) * 50, smsPage * 50).map((msg, idx) => {
                                 const msgPhone = extractPhoneNumber(msg.text) || "";
                                 const msgOtp = extractOtp(msg.text) || "";
                                 const rawDevId = String(msg.deviceId || "");
@@ -17338,18 +17339,18 @@ async function al(_message) { return false; }
                                         })]
                                     })]
                                 }, `${msg.deviceKey}-${msg.messageIndex}-${idx}`);
-                            }), allSms.length === 0 && r.jsx("div", {
+                            }), allSms.length > 50 && r.jsxs("div", {className: "flex items-center justify-center gap-2 py-4", children: [r.jsx("button", {type: "button", disabled: smsPage <= 1, onClick: () => setSmsPage(Math.max(1, smsPage - 1)), className: "px-3 py-1.5 rounded-lg text-xs font-bold bg-[#14161d] border border-[#2e3240] text-white disabled:opacity-40", children: "\u2190 Prev"}), r.jsx("span", {className: "text-xs text-[#888]", children: ["Page ", smsPage, " of ", Math.max(1, Math.ceil(allSms.length / 50)), " \u00b7 ", allSms.length, " SMS"]}), r.jsx("button", {type: "button", disabled: smsPage >= Math.ceil(allSms.length / 50), onClick: () => setSmsPage(Math.min(Math.ceil(allSms.length / 50), smsPage + 1)), className: "px-3 py-1.5 rounded-lg text-xs font-bold bg-[#14161d] border border-[#2e3240] text-white disabled:opacity-40", children: "Next \u2192"})]}), allSms.length === 0 && r.jsx("div", {
                                 className: "py-16 text-center text-sm text-[#555]",
                                 children: "No SMS messages found on connected devices"
                             })]
                         }) : r.jsxs("div", {
                             className: "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-2 xl:grid-cols-2 2xl:grid-cols-2 gap-3 sm:gap-4",
-                            children: [mt.map(U => r.jsx(f1, {
+                            children: [mt.slice((devPage - 1) * 50, devPage * 50).map(U => r.jsx(f1, {
                                 dev: U,
                                 isStarred: starredIds.includes(U.id),
                                 onToggleStar: handleToggleStar,
                                 onClick: () => q(U)
-                            }, U.id)), mt.length === 0 && r.jsx("div", {
+                            }, U.id)), mt.length > 50 && r.jsxs("div", {className: "col-span-full flex items-center justify-center gap-2 py-4", children: [r.jsx("button", {type: "button", disabled: devPage <= 1, onClick: () => setDevPage(Math.max(1, devPage - 1)), className: "px-3 py-1.5 rounded-lg text-xs font-bold bg-[#14161d] border border-[#2e3240] text-white disabled:opacity-40", children: "\u2190 Prev"}), r.jsx("span", {className: "text-xs text-[#888]", children: ["Page ", devPage, " of ", Math.max(1, Math.ceil(mt.length / 50)), " \u00b7 ", mt.length, " devices"]}), r.jsx("button", {type: "button", disabled: devPage >= Math.ceil(mt.length / 50), onClick: () => setDevPage(Math.min(Math.ceil(mt.length / 50), devPage + 1)), className: "px-3 py-1.5 rounded-lg text-xs font-bold bg-[#14161d] border border-[#2e3240] text-white disabled:opacity-40", children: "Next \u2192"})]}), mt.length === 0 && r.jsx("div", {
                                 className: "col-span-full py-16 text-center",
                                 children: r.jsx("p", {
                                     className: "text-sm text-[#444]",

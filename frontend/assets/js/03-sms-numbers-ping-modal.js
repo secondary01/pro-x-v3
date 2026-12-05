@@ -558,6 +558,8 @@ async function api(path,init={},_retried=false){return window.__proxApi.api(path
 
    let activeTab = defaultTab === 'fresh' ? 'fresh' : (defaultTab === 'operator' ? 'operator' : ((defaultTab === 'valid' || (!smsNums.length && validNums.length)) ? 'valid' : 'sms'));
    let onlineOnly = false;
+  let page = 1;
+  const PAGE_SIZE = 50;
    let providerInputVal = initialProvider || localStorage.getItem('prox_inline_provider_q') || 'BGCITY';
 
    const tabBar = document.createElement('div');
@@ -630,6 +632,11 @@ async function api(path,init={},_retried=false){return window.__proxApi.api(path
    list.style.maxHeight = '50vh';
    panel.append(list);
 
+  const pager = document.createElement('div');
+  pager.className = 'prox-modal-pager';
+  pager.style.cssText = 'display:flex;align-items:center;justify-content:center;gap:8px;padding:10px 0 2px';
+  panel.append(pager);
+
    const getActiveList = () => {
      const q = searchIn.value.trim().toLocaleLowerCase();
      let base = [];
@@ -650,6 +657,7 @@ async function api(path,init={},_retried=false){return window.__proxApi.api(path
      onlineBtn.style.background = onlineOnly ? 'rgba(16,185,129,0.22)' : '';
      onlineBtn.style.borderColor = onlineOnly ? '#10b981' : '';
      onlineBtn.style.color = onlineOnly ? '#34d399' : '';
+     page = 1;
      render();
    });
 
@@ -684,6 +692,7 @@ async function api(path,init={},_retried=false){return window.__proxApi.api(path
 
    provInp.addEventListener('input', () => {
      providerInputVal = provInp.value.trim();
+     page = 1;
      render();
    });
 
@@ -701,7 +710,12 @@ async function api(path,init={},_retried=false){return window.__proxApi.api(path
 
      provRow.style.display = activeTab === 'fresh' ? 'flex' : 'none';
      list.innerHTML = '';
+     pager.innerHTML = '';
      const cur = getActiveList();
+     const totalPages = Math.max(1, Math.ceil(cur.length / PAGE_SIZE));
+     if (page > totalPages) page = totalPages;
+     if (page < 1) page = 1;
+     const pageItems = cur.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
      if (!cur.length) {
        const empty = document.createElement('div');
        empty.className = 'prox-modal-row';
@@ -711,7 +725,7 @@ async function api(path,init={},_retried=false){return window.__proxApi.api(path
        list.append(empty);
        return;
      }
-     cur.forEach((item, idx) => {
+     pageItems.forEach((item, idx) => {
        const isCopied = window.__proxCopiedNumbersSet.has(item.number);
        const row = document.createElement('div');
        row.className = 'prox-modal-number';
@@ -729,7 +743,7 @@ async function api(path,init={},_retried=false){return window.__proxApi.api(path
        left.style.cssText = 'display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap';
        const seq = document.createElement('span');
        seq.style.cssText = 'font-size:11px;font-family:monospace;color:#64748b;width:24px';
-       seq.textContent = `#${idx + 1}`;
+       seq.textContent = `#${(page - 1) * PAGE_SIZE + idx + 1}`;
        const dot = document.createElement('span');
        dot.style.cssText = 'font-size:10px';
        dot.title = item.online ? 'Device Online' : 'Device Offline';
@@ -768,13 +782,33 @@ async function api(path,init={},_retried=false){return window.__proxApi.api(path
        row.append(left, cp);
        list.append(row);
      });
+     if (cur.length > PAGE_SIZE) {
+       const prev = document.createElement('button');
+       prev.type = 'button'; prev.className = 'prox-modal-btn';
+       prev.style.cssText = 'padding:6px 12px;font-size:11px;font-weight:800';
+       prev.textContent = '← Prev';
+       prev.disabled = page <= 1;
+       prev.style.opacity = page <= 1 ? '0.4' : '1';
+       prev.addEventListener('click', () => { if (page > 1) { page--; render(); } });
+       const label = document.createElement('span');
+       label.style.cssText = 'font-size:11px;color:#94a3b8';
+       label.textContent = `Page ${page} of ${totalPages} · ${cur.length} numbers`;
+       const next = document.createElement('button');
+       next.type = 'button'; next.className = 'prox-modal-btn';
+       next.style.cssText = 'padding:6px 12px;font-size:11px;font-weight:800';
+       next.textContent = 'Next →';
+       next.disabled = page >= totalPages;
+       next.style.opacity = page >= totalPages ? '0.4' : '1';
+       next.addEventListener('click', () => { if (page < totalPages) { page++; render(); } });
+       pager.append(prev, label, next);
+     }
    };
 
-   tabSmsBtn.addEventListener('click', () => { activeTab = 'sms'; render(); });
-   tabOpBtn.addEventListener('click', () => { activeTab = 'operator'; render(); });
-   tabValidBtn.addEventListener('click', () => { activeTab = 'valid'; render(); });
-   tabFreshBtn.addEventListener('click', () => { activeTab = 'fresh'; render(); });
-   searchIn.addEventListener('input', render);
+   tabSmsBtn.addEventListener('click', () => { activeTab = 'sms'; page = 1; render(); });
+   tabOpBtn.addEventListener('click', () => { activeTab = 'operator'; page = 1; render(); });
+   tabValidBtn.addEventListener('click', () => { activeTab = 'valid'; page = 1; render(); });
+   tabFreshBtn.addEventListener('click', () => { activeTab = 'fresh'; page = 1; render(); });
+   searchIn.addEventListener('input', () => { page = 1; render(); });
    render();
  };
 

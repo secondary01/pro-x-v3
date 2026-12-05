@@ -5,7 +5,6 @@ monolith: same routes, same order, same responses.
 """
 
 from collections import defaultdict, deque
-from core.auth import require_dashboard_auth
 from core.db import db_conn
 from core.helpers import _decrypt_auth
 from core.helpers import _fernet
@@ -26,7 +25,7 @@ from core.models import DispatchedPingMarkRequest
 from core.models import PingBroadcastRequest
 from core.models import VerifiedNumbersSyncRequest
 from datetime import datetime, timezone, timedelta
-from fastapi import FastAPI, HTTPException, Request, Depends, Header
+from fastapi import FastAPI, HTTPException, Request, Header
 from typing import List
 from typing import List, Optional, Dict, Any
 from urllib.parse import quote
@@ -38,13 +37,13 @@ from fastapi import APIRouter
 router = APIRouter()
 
 
-@router.get('/api/devices/aliases', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/devices/aliases')
 async def list_device_aliases():
     with db_conn() as conn:
         rows = conn.execute('SELECT device_key, alias, updated_at FROM device_aliases ORDER BY device_key').fetchall()
     return {'aliases': [{'device_key': r[0], 'alias': r[1], 'updated_at': r[2]} for r in rows]}
 
-@router.put('/api/devices/aliases', dependencies=[Depends(require_dashboard_auth)])
+@router.put('/api/devices/aliases')
 async def set_device_alias(payload: DeviceAliasRequest):
     from datetime import datetime, timezone
     key = payload.device_key.strip()[:360]
@@ -55,20 +54,20 @@ async def set_device_alias(payload: DeviceAliasRequest):
     audit_event('device.alias.set', f'{key} -> {alias}')
     return {'ok': True, 'device_key': key, 'alias': alias}
 
-@router.delete('/api/devices/aliases/{device_key:path}', dependencies=[Depends(require_dashboard_auth)])
+@router.delete('/api/devices/aliases/{device_key:path}')
 async def delete_device_alias(device_key: str):
     with db_conn() as conn:
         cur = conn.execute('DELETE FROM device_aliases WHERE device_key=?', (device_key.strip(),))
     audit_event('device.alias.delete', device_key)
     return {'ok': True, 'deleted': cur.rowcount > 0}
 
-@router.get('/api/devices/notes', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/devices/notes')
 async def list_device_notes():
     with db_conn() as conn:
         rows = conn.execute('SELECT device_key, note, updated_at FROM device_notes ORDER BY updated_at DESC').fetchall()
     return {'notes': [{'device_key': r[0], 'note': r[1], 'updated_at': r[2]} for r in rows]}
 
-@router.put('/api/devices/notes', dependencies=[Depends(require_dashboard_auth)])
+@router.put('/api/devices/notes')
 async def set_device_note(payload: DeviceNoteRequest):
     from datetime import datetime, timezone
     key = payload.device_key.strip()[:360]
@@ -81,13 +80,13 @@ async def set_device_note(payload: DeviceNoteRequest):
     audit_event('device.note.update', key)
     return {'ok': True, 'device_key': key, 'note': note}
 
-@router.get('/api/devices/tags', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/devices/tags')
 async def list_device_tags():
     with db_conn() as conn:
         rows = conn.execute('SELECT device_key, tag, updated_at FROM device_tags ORDER BY tag, device_key').fetchall()
     return {'tags': [{'device_key': r[0], 'tag': r[1], 'updated_at': r[2]} for r in rows]}
 
-@router.put('/api/devices/tags', dependencies=[Depends(require_dashboard_auth)])
+@router.put('/api/devices/tags')
 async def set_device_tag(payload: DeviceTagRequest):
     from datetime import datetime, timezone
     key = payload.device_key.strip()[:360]
@@ -100,7 +99,7 @@ async def set_device_tag(payload: DeviceTagRequest):
     audit_event('device.tag.update', f'{key} -> {tag or 'cleared'}')
     return {'ok': True, 'device_key': key, 'tag': tag}
 
-@router.put('/api/devices/watch', dependencies=[Depends(require_dashboard_auth)])
+@router.put('/api/devices/watch')
 async def toggle_device_watch(payload: DeviceWatchToggleRequest):
     from datetime import datetime, timezone
     key = payload.device_key.strip()[:360]
@@ -110,7 +109,7 @@ async def toggle_device_watch(payload: DeviceWatchToggleRequest):
     audit_event('device.watch.api', f'{key} enabled={payload.enabled}')
     return {'ok': True, 'device_key': key, 'enabled': payload.enabled}
 
-@router.get('/api/devices/inventory', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/devices/inventory')
 async def unified_device_inventory(online_only: bool=False, tag: str='', q: str=''):
     try:
         from .telegram_control import DEVICE_NODES, _device_name, _device_phone, _is_online
@@ -190,14 +189,14 @@ async def unified_device_inventory(online_only: bool=False, tag: str='', q: str=
         filtered.append(d)
     return {'ok': True, 'total': len(filtered), 'errors': errors, 'devices': filtered}
 
-@router.get('/api/devices/verified-numbers', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/devices/verified-numbers')
 async def list_verified_device_numbers():
     jdata = _load_verified_json_file()
     with db_conn() as conn:
         rows = conn.execute('SELECT device_key, device_id, host, phone, sim_slot, verified_by, updated_at FROM verified_device_numbers ORDER BY updated_at DESC').fetchall()
     return {'ok': True, 'verified': [{'device_key': r[0], 'device_id': r[1], 'host': r[2], 'phone': r[3], 'sim_slot': r[4], 'verified_by': r[5], 'updated_at': r[6]} for r in rows], 'file_verified': jdata.get('verified', {}), 'dispatched': jdata.get('dispatched', {})}
 
-@router.post('/api/devices/ping-dispatched', dependencies=[Depends(require_dashboard_auth)])
+@router.post('/api/devices/ping-dispatched')
 async def mark_ping_dispatched(payload: DispatchedPingMarkRequest):
     from datetime import datetime, timezone
     now = datetime.now(timezone.utc).isoformat()
@@ -215,7 +214,7 @@ async def mark_ping_dispatched(payload: DispatchedPingMarkRequest):
     _save_verified_json_file(jdata)
     return {'ok': True}
 
-@router.post('/api/devices/verified-numbers/sync', dependencies=[Depends(require_dashboard_auth)])
+@router.post('/api/devices/verified-numbers/sync')
 async def sync_verified_device_numbers(payload: VerifiedNumbersSyncRequest):
     saved = 0
     for it in payload.items:
@@ -230,7 +229,7 @@ async def sync_verified_device_numbers(payload: VerifiedNumbersSyncRequest):
         audit_event('device.verified_numbers.sync', f'saved={saved}')
     return {'ok': True, 'saved': saved}
 
-@router.post('/api/devices/ping-discover', dependencies=[Depends(require_dashboard_auth)])
+@router.post('/api/devices/ping-discover')
 async def trigger_ping_discovery(payload: PingBroadcastRequest):
     from datetime import datetime, timezone
     inv = await unified_device_inventory(online_only=payload.only_online)
@@ -298,14 +297,14 @@ async def telecom_number_lookup(number: str, sender: str=''):
     sender_info = classify_sender_id(sender) if sender else {}
     return {'ok': True, 'telecom': info, 'sender': sender_info}
 
-@router.post('/api/v3/devices/track-event', dependencies=[Depends(require_dashboard_auth)])
+@router.post('/api/v3/devices/track-event')
 async def v3_track_device_event(device_key: str, event_type: str, detail: str=''):
     """Track an arbitrary event for a device (for custom rate monitoring)."""
     with db_conn() as conn:
         conn.execute('INSERT INTO device_rate_tracking(device_key,event_type,event_at,detail) VALUES(?,?,?,?)', (device_key, event_type, _now_iso(), detail[:500]))
     return {'tracked': True}
 
-@router.get('/api/v3/devices/rate', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/v3/devices/rate')
 async def v3_device_event_rate(device_key: str, event_type: str='', hours: int=24):
     """Return event rate for a device over the past N hours."""
     cutoff = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
@@ -319,7 +318,7 @@ async def v3_device_event_rate(device_key: str, event_type: str='', hours: int=2
         rows = conn.execute(q, args).fetchall()
     return {'device_key': device_key, 'hours': hours, 'rates': [{'type': r[0], 'count': r[1]} for r in rows]}
 
-@router.get('/api/v3/telecom/batch-lookup', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/v3/telecom/batch-lookup')
 async def v3_telecom_batch_lookup(numbers: str):
     """Batch telecom HLR prefix lookup for comma-separated numbers."""
     try:
@@ -336,7 +335,7 @@ async def v3_telecom_batch_lookup(numbers: str):
             results.append({'number': num, 'number_e164': f'+91{num[-10:]}', 'prefix': prefix, 'operator': info[0], 'circle': info[1]})
     return {'results': results, 'count': len(results)}
 
-@router.put('/api/devices/aliases/batch', dependencies=[Depends(require_dashboard_auth)])
+@router.put('/api/devices/aliases/batch')
 async def batch_set_device_aliases(entries: List[BatchAliasEntry]):
     """Set aliases for multiple devices in one call."""
     now = datetime.now(timezone.utc).isoformat()
@@ -353,7 +352,7 @@ async def batch_set_device_aliases(entries: List[BatchAliasEntry]):
     audit_event('device.alias.batch', f'count={written}')
     return {'ok': True, 'written': written}
 
-@router.put('/api/devices/notes/batch', dependencies=[Depends(require_dashboard_auth)])
+@router.put('/api/devices/notes/batch')
 async def batch_set_device_notes(entries: List[BatchNoteEntry]):
     now = datetime.now(timezone.utc).isoformat()
     written = 0
@@ -369,7 +368,7 @@ async def batch_set_device_notes(entries: List[BatchNoteEntry]):
     audit_event('device.note.batch', f'count={written}')
     return {'ok': True, 'written': written}
 
-@router.get('/api/v3/devices/tags', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/v3/devices/tags')
 async def v3_list_all_tags():
     """Return all device tags with device-key → tag map."""
     with db_conn() as conn:
@@ -380,7 +379,7 @@ async def v3_list_all_tags():
     all_tags = sorted(tags.keys())
     return {'tags': tags, 'all_tags': all_tags, 'total': len(rows)}
 
-@router.put('/api/v3/devices/tags', dependencies=[Depends(require_dashboard_auth)])
+@router.put('/api/v3/devices/tags')
 async def v3_set_device_tag(device_key: str, tag: str):
     now = datetime.now(timezone.utc).isoformat()
     key = device_key.strip()[:360]
@@ -393,7 +392,7 @@ async def v3_set_device_tag(device_key: str, tag: str):
     audit_event('device.tag.set', f'{key} -> {t}')
     return {'ok': True, 'device_key': key, 'tag': t}
 
-@router.post('/api/v3/devices/verified-sync', dependencies=[Depends(require_dashboard_auth)])
+@router.post('/api/v3/devices/verified-sync')
 async def v3_verified_sync():
     """Force re-fetch of all verified numbers from every Firebase account."""
     accounts = _get_all_fb_accounts()
@@ -414,7 +413,7 @@ async def v3_verified_sync():
             pass
     return {'ok': True, 'accounts_synced': len(accounts), 'devices_seen': synced}
 
-@router.get('/api/v3/devices/sms-analytics', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/v3/devices/sms-analytics')
 async def v3_device_sms_analytics(device_key: str=''):
     """SMS breakdown per device: total, OTP count, bank count, top senders."""
     snap = await _fetch_fleet_snapshot()

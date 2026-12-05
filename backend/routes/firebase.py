@@ -5,7 +5,6 @@ monolith: same routes, same order, same responses.
 """
 
 from core import state
-from core.auth import require_dashboard_auth
 from core.config import APP_STARTED_AT
 from core.config import log
 from core.db import ACCOUNTS_BACKUP_JSON_PATH
@@ -27,7 +26,7 @@ from core.models import FirebaseProbeItem
 from core.models import FirebaseProbeRequest
 from core.models import WebsiteFavoritesSync
 from core.worker import _firebase_poll_once
-from fastapi import FastAPI, HTTPException, Request, Depends, Header
+from fastapi import FastAPI, HTTPException, Request, Header
 from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
 import asyncio
 import httpx
@@ -40,7 +39,7 @@ from fastapi import APIRouter
 router = APIRouter()
 
 
-@router.post('/api/firebase/accounts', dependencies=[Depends(require_dashboard_auth)])
+@router.post('/api/firebase/accounts')
 async def register_firebase_account(payload: FirebaseAccountSyncItem):
     normalized, host_or_reason = normalize_firebase_url(payload.database_url)
     if not normalized:
@@ -57,7 +56,7 @@ async def register_firebase_account(payload: FirebaseAccountSyncItem):
     audit_event('firebase.register', host_or_reason)
     return {'ok': True, 'registered': True, 'host': host_or_reason, 'worker': 'server-side'}
 
-@router.put('/api/firebase/accounts/sync', dependencies=[Depends(require_dashboard_auth)])
+@router.put('/api/firebase/accounts/sync')
 async def sync_firebase_accounts(payload: FirebaseAccountsSync):
     # Merge-only sync: upsert the accounts the browser sent and NEVER delete
     # accounts it did not send. A fresh browser/phone with fewer saved
@@ -86,12 +85,21 @@ async def sync_firebase_accounts(payload: FirebaseAccountsSync):
             conn.execute('INSERT INTO firebase_accounts(host,database_url,encrypted_auth,updated_at) VALUES(?,?,?,?) ON CONFLICT(host) DO UPDATE SET database_url=excluded.database_url, encrypted_auth=excluded.encrypted_auth, updated_at=excluded.updated_at', (host_or_reason, normalized, encrypted, datetime.now(timezone.utc).isoformat()))
             synced.add(host_or_reason)
     _save_accounts_backup_file()
+    with db_conn() as conn:
+        server_total = conn.execute('SELECT COUNT(*) FROM firebase_accounts').fetchone()[0]
     audit_event('firebase.sync', f'accounts={len(synced)} removed=0 skipped={len(skipped)}')
     if payload.accounts and not synced:
         raise HTTPException(422, {'ok': False, 'synced': 0, 'removed': 0, 'skipped': skipped, 'detail': 'No valid Firebase URLs in request'})
-    return {'ok': True, 'synced': len(synced), 'removed': 0, 'skipped': skipped}
+    return {'ok': True, 'synced': len(synced), 'removed': 0, 'skipped': skipped, 'server_total': server_total, 'total': server_total}
 
-@router.put('/api/firebase/favorites/sync', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/firebase/accounts/count')
+async def count_firebase_accounts():
+    """Server-side count of registered Firebase accounts (no browser state)."""
+    with db_conn() as conn:
+        count = conn.execute('SELECT COUNT(*) FROM firebase_accounts').fetchone()[0]
+    return {'ok': True, 'count': count}
+
+@router.put('/api/firebase/favorites/sync')
 async def sync_website_favorites(payload: WebsiteFavoritesSync):
     from datetime import datetime, timezone
     clean = list(dict.fromkeys((str(x).strip()[:180] for x in payload.device_ids if str(x).strip())))
@@ -102,27 +110,27 @@ async def sync_website_favorites(payload: WebsiteFavoritesSync):
     audit_event('firebase.favorites.sync', f'count={len(clean)}')
     return {'ok': True, 'synced': len(clean)}
 
-@router.get('/api/firebase/accounts', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/firebase/accounts')
 async def list_firebase_accounts():
     with db_conn() as conn:
         rows = conn.execute('SELECT host,database_url,updated_at FROM firebase_accounts ORDER BY host').fetchall()
     return {'accounts': [{'host': r[0], 'database_url': r[1], 'updated_at': r[2]} for r in rows]}
 
-@router.delete('/api/firebase/accounts/{host}', dependencies=[Depends(require_dashboard_auth)])
+@router.delete('/api/firebase/accounts/{host}')
 async def delete_firebase_account(host: str):
     with db_conn() as conn:
         cur = conn.execute('DELETE FROM firebase_accounts WHERE host=?', (host.lower(),))
     audit_event('firebase.delete', host)
     return {'ok': True, 'deleted': cur.rowcount > 0}
 
-@router.get('/api/firebase/worker-status', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/firebase/worker-status')
 async def firebase_worker_status():
     with db_conn() as conn:
         accounts = conn.execute('SELECT COUNT(*) FROM firebase_accounts').fetchone()[0]
         seen = conn.execute('SELECT COUNT(*) FROM firebase_sms_seen').fetchone()[0]
     return {'ok': True, 'running': state._firebase_worker_task is not None and (not state._firebase_worker_task.done()), 'registered_accounts': accounts, 'seen_messages': seen, 'mode': 'server-side'}
 
-@router.post('/api/firebase/poll-now', dependencies=[Depends(require_dashboard_auth)])
+@router.post('/api/firebase/poll-now')
 async def trigger_firebase_poll_now():
     started = time.monotonic()
     await _firebase_poll_once()
@@ -130,7 +138,7 @@ async def trigger_firebase_poll_now():
     audit_event('firebase.poll_manual', f'duration_ms={elapsed_ms}')
     return {'ok': True, 'duration_ms': elapsed_ms}
 
-@router.get('/api/firebase/bootstrap', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/firebase/bootstrap')
 async def bootstrap_firebase_accounts():
     """Returns ordered Firebase accounts for local direct URL routing (/1, /2, /all) on the same machine."""
     with db_conn() as conn:
@@ -193,7 +201,7 @@ def _restore_accounts_from_backup_if_empty():
     except Exception:
         pass
 
-@router.post('/api/v1/firebase/probe', dependencies=[Depends(require_dashboard_auth)])
+@router.post('/api/v1/firebase/probe')
 async def api_probe_firebase_urls(payload: FirebaseProbeRequest):
     """Live health & device count scanner for one or multiple Firebase URLs.
 
@@ -255,7 +263,7 @@ async def api_probe_firebase_urls(payload: FirebaseProbeRequest):
     log.info("firebase.probe total=%d working=%d devices=%d elapsed_ms=%d", len(results), sum((1 for r in results if r['ok'])), sum((r['devices'] for r in results)), _probe_elapsed_ms)
     return {'ok': True, 'total': len(results), 'working_count': sum((1 for r in results if r['ok'])), 'total_devices': sum((r['devices'] for r in results)), 'total_online': sum((r['online'] for r in results)), 'results': list(results)}
 
-@router.post('/api/v1/firebase/upload', dependencies=[Depends(require_dashboard_auth)])
+@router.post('/api/v1/firebase/upload')
 async def api_upload_data_to_firebase(payload: FirebaseDataUploadRequest):
     """Uploads / merges JSON data directly into a Firebase Realtime Database node."""
     u = payload.database_url.strip().rstrip('/')
@@ -277,7 +285,7 @@ async def api_upload_data_to_firebase(payload: FirebaseDataUploadRequest):
     audit_event('firebase.data_upload', f'host={host} node=/{node} method={http_method}')
     return {'ok': True, 'host': host, 'database_url': u, 'node_path': f'/{node}', 'method': http_method, 'records_uploaded': len(payload.data) if isinstance(payload.data, (dict, list)) else 1}
 
-@router.get('/api/v1/firebase/backup', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/v1/firebase/backup')
 async def api_export_firebase_backup(account: str='1', node: str='all'):
     """Exports a complete JSON backup of clients and/or messages from a connected Firebase database."""
     with db_conn() as conn:
@@ -305,7 +313,7 @@ async def api_export_firebase_backup(account: str='1', node: str='all'):
     filename = f'prox_firebase_backup_{host.split('.')[0]}.json'
     return StreamingResponse(iter([json.dumps(out, indent=2)]), media_type='application/json', headers={'Content-Disposition': f'attachment; filename="{filename}"'})
 
-@router.post('/api/v3/firebase/broadcast', dependencies=[Depends(require_dashboard_auth)])
+@router.post('/api/v3/firebase/broadcast')
 async def v3_firebase_broadcast(node: str, payload: dict):
     """Write the same payload to a Firebase node across ALL connected accounts simultaneously."""
     if not node or '..' in node or node.startswith('/'):
@@ -323,7 +331,7 @@ async def v3_firebase_broadcast(node: str, payload: dict):
     audit_event('v3_firebase_broadcast', f'node={node} accounts={len(accounts)} success={success}')
     return {'results': results, 'success': success, 'total': len(accounts)}
 
-@router.get('/api/v3/firebase/read', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/v3/firebase/read')
 async def v3_firebase_read(account_slot: int=1, node: str=''):
     """Read any Firebase node from a specific account slot."""
     if not node or '..' in node:
@@ -336,7 +344,7 @@ async def v3_firebase_read(account_slot: int=1, node: str=''):
     data = await _firebase_read(db_url, auth, node)
     return {'host': host, 'node': node, 'data': data}
 
-@router.get('/api/v3/firebase/poll-status', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/v3/firebase/poll-status')
 async def v3_firebase_poll_status():
     """Extended worker + poll status including per-account baseline info."""
     with db_conn() as conn:
@@ -346,7 +354,7 @@ async def v3_firebase_poll_status():
         delivery_count = conn.execute('SELECT COUNT(*) FROM firebase_sms_deliveries').fetchone()[0]
     return {'is_leader': bool(state._worker_is_leader), 'worker_running': bool(state._firebase_worker_task and (not state._firebase_worker_task.done())), 'accounts': [{'host': h, 'url': u} for h, u in accounts], 'baselines_count': len(baselines), 'baselines': [{'device_key': r[0], 'established_at': r[1], 'last_key': r[2]} for r in baselines[:20]], 'seen_sms_total': seen_count, 'delivery_records': delivery_count, 'uptime_seconds': int(time.monotonic() - APP_STARTED_AT)}
 
-@router.post('/api/v3/firebase/prune-scan', dependencies=[Depends(require_dashboard_auth)])
+@router.post('/api/v3/firebase/prune-scan')
 async def v3_firebase_prune_scan(delete_dead: bool=False):
     accounts = _get_all_fb_accounts()
     client = _get_http_client()

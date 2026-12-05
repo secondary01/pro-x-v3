@@ -896,10 +896,33 @@
         </div>
       </div>
     </article>
+
+    <!-- FULL ENDPOINT REFERENCE (live, from GET /api/v1/endpoints) -->
+    <div class="section-title">🗂️ Full Endpoint Reference (Live — All Routes)</div>
+    <section class="doc-card" id="full-endpoints-section">
+      <p style="font-size:13px;color:var(--text-muted);margin-top:0">
+        Ye list seedha server se <code>GET /api/v1/endpoints</code> se aati hai — panel ke sare routes ek jagah. Auth: <strong>public</strong> (dashboard token hata diya gaya hai — koi token nahi chahiye). Har row me <strong>Try it</strong> se live request bhej kar HTTP status aur response dekh sakte ho.
+      </p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
+        <button class="btn btn-primary" id="btn-reload-endpoints">↻ Reload Endpoints</button>
+        <span id="endpoints-status" style="font-size:12px;color:var(--text-muted);align-self:center">Loading…</span>
+      </div>
+      <div style="overflow-x:auto">
+        <table class="param-table" id="endpoints-table">
+          <thead>
+            <tr><th>Method</th><th>Path</th><th>Auth</th><th>Params</th><th>Try it</th></tr>
+          </thead>
+          <tbody id="endpoints-tbody">
+            <tr><td colspan="5" style="color:var(--text-muted)">Loading endpoints…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
   </main>
 
   <div class="toast" id="toast">Copied!</div>
 
+  <script src="/frontend/assets/js/00-api-client.js"></script>
   <script>
     (() => {
       const $ = id => document.getElementById(id);
@@ -1023,6 +1046,8 @@
         $(id).addEventListener('change', updatePlaygroundUrl);
       });
 
+      // Live tester — no token, no prompt: the panel/API are public
+      // (auth removed by explicit user decision 2026-12-05).
       const runLiveTest = async (relUrl) => {
         const out = $('pg-output');
         $('pg-built-url').textContent = getBaseUrl() + relUrl;
@@ -1071,16 +1096,69 @@
         }
       };
 
-      // Auto-sync browser localStorage Firebase accounts & verified numbers to backend so /api has everything!
+      // Inline batched sync (same loop as __proxApi.syncFirebaseAccountsBatched,
+      // used only if 00-api-client.js did not load): batches of 100, retry a
+      // failed batch up to 3 times with exponential backoff (1s, 2s, 4s),
+      // resume from the last good batch after a failure. No token anywhere.
+      const syncAccountsBatchedInline = async (clean, onBatch) => {
+        const BATCH = 100;
+        const batches = Math.ceil(clean.length / BATCH);
+        let synced = 0;
+        const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+        for (let b = 0; b < batches; b++) {
+          const batch = clean.slice(b * BATCH, (b + 1) * BATCH);
+          let ok = false, lastErr = '';
+          for (let attempt = 0; attempt <= 3 && !ok; attempt++) {
+            try {
+              const r = await fetch('/api/firebase/accounts/sync', {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                body: JSON.stringify({ accounts: batch })
+              });
+              if (r.ok) {
+                let d = {};
+                try { d = await r.json(); } catch {}
+                synced += (typeof d.synced === 'number') ? d.synced : batch.length;
+                ok = true;
+              } else {
+                lastErr = 'HTTP ' + r.status;
+                if (r.status === 400 || r.status === 401 || r.status === 422) break;
+              }
+            } catch (e) { lastErr = e.message || String(e); }
+            if (!ok && attempt < 3) await sleep([1000, 2000, 4000][attempt]);
+          }
+          if (!ok) return { ok: false, synced, total: clean.length, batches, failedBatch: b, nextBatch: b, error: lastErr };
+          if (typeof onBatch === 'function') onBatch({ done: Math.min((b + 1) * BATCH, clean.length), total: clean.length, batch: b + 1, batches, synced });
+        }
+        return { ok: true, synced, total: clean.length, batches, failedBatch: -1, nextBatch: batches };
+      };
+
+      const verifyServerAccountCount = async () => {
+        try {
+          const r = await fetch('/api/firebase/accounts/count', { headers: { Accept: 'application/json' } });
+          if (!r.ok) return null;
+          const d = await r.json();
+          return (typeof d.count === 'number') ? d.count : null;
+        } catch { return null; }
+      };
+
+      // Sync browser-saved Firebase accounts to the server in batches of 100
+      // (progress + retry + resume via __proxApi.syncFirebaseAccountsBatched
+      // when available, else the same loop inline), then verify the server
+      // count and show it. AUTH REMOVED (explicit user decision 2026-12-05):
+      // no dashboard token anywhere — no '123' token fallback, no 401
+      // prompt. (The per-account auth_key '123' below is the Firebase
+      // database secret, NOT the dashboard token — it is kept.)
       const syncBrowserStateToServer = async (showNotice = false) => {
         let localAccs = [];
         try { localAccs = JSON.parse(localStorage.getItem('flixy_accounts') || '[]'); } catch {}
         $('local-acc-count').textContent = Array.isArray(localAccs) ? localAccs.length : 0;
 
         let syncOk = true;
-        let syncStatus = 0;
+        let syncError = '';
+        let syncedCount = 0;
+        let serverTotal = null;
         if (Array.isArray(localAccs) && localAccs.length > 0) {
-          const token = localStorage.getItem('prox_dashboard_token') || '123';
           const clean = [];
           const seen = new Set();
           for (const x of localAccs) {
@@ -1095,32 +1173,20 @@
           }
           if (clean.length > 0) {
             try {
-              let resp = await fetch('/api/firebase/accounts/sync', {
-                method: 'PUT',
-                headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
-                body: JSON.stringify({ accounts: clean })
-              });
-              if (resp.status === 401 && token !== '123') {
-                resp = await fetch('/api/firebase/accounts/sync', {
-                  method: 'PUT',
-                  headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer 123' },
-                  body: JSON.stringify({ accounts: clean })
-                });
-              }
-              if (!resp.ok) {
-                // Bulk fallback: /api/v1/accounts/bulk needs {urls, auth_key}
-                // (the old {accounts:[{url,key}]} shape was rejected 422)
-                // and the same Bearer token — without it this 401s.
-                resp = await fetch('/api/v1/accounts/bulk', {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
-                  body: JSON.stringify({ urls: clean.map(c => c.database_url), auth_key: clean[0].auth_key || '123' })
-                });
-              }
-              syncStatus = resp.status;
-              syncOk = resp.ok;
+              const onBatch = (pr) => { showToast(`Syncing accounts\u2026 batch ${pr.batch}/${pr.batches} (${pr.done}/${pr.total})`); };
+              const prox = window.__proxApi;
+              const result = (prox && typeof prox.syncFirebaseAccountsBatched === 'function')
+                ? await prox.syncFirebaseAccountsBatched(clean, onBatch)
+                : await syncAccountsBatchedInline(clean, onBatch);
+              syncOk = !!(result && result.ok);
+              syncedCount = result ? (result.synced || 0) : 0;
+              serverTotal = (result && typeof result.server_total === 'number')
+                ? result.server_total
+                : await verifyServerAccountCount();
+              if (!syncOk) syncError = (result && result.error) ? String(result.error) : 'sync failed';
             } catch {
               syncOk = false;
+              syncError = 'network error';
             }
           }
         }
@@ -1134,6 +1200,7 @@
             if (v.sim1) items.push({ device_key: v.deviceKey || k, device_id: k, host: v.host || 'local', phone: v.sim1, sim_slot: 1, verified_by: 'BROWSER_SYNC' });
           });
           if (items.length > 0) {
+            // Verified-numbers sync — no token (auth removed 2026-12-05).
             await fetch('/api/devices/verified-numbers/sync', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
@@ -1143,6 +1210,7 @@
         } catch {}
 
         try {
+          // Stats — no token, no prompt (auth removed 2026-12-05).
           const r = await fetch('/api/v1/overview');
           if (r.ok) {
             const ov = await r.json();
@@ -1156,13 +1224,16 @@
             $('quick-connect-panel').style.display = accCnt === 0 ? 'block' : 'none';
           }
         } catch {}
+        if (serverTotal !== null) $('st-accounts').textContent = serverTotal;
 
         if (showNotice) {
           if (!localAccs.length) {
             $('quick-connect-panel').style.display = 'block';
-            showToast('Browser me koi saved account nahi mila — neeche URL paste karo ✓');
+            showToast('Browser me koi saved account nahi mila \u2014 neeche URL paste karo \u2713');
+          } else if (syncOk) {
+            showToast(`Synced ${syncedCount} browser Firebase account(s) to API server \u2713` + (serverTotal !== null ? ` (server total: ${serverTotal})` : ''));
           } else {
-            showToast(syncOk ? 'Synced browser Firebase accounts to API server ✓' : ('Sync failed (HTTP ' + (syncStatus || '?') + ') — ' + (syncStatus === 422 ? 'check Firebase URL format' : syncStatus === 401 ? 'open the site once with ?key=<your dashboard token>, then retry' : 'server error, please retry')));
+            showToast(`Sync incomplete: ${syncedCount}/${localAccs.length} accounts synced \u2014 resumes on next try. (${syncError})`);
           }
         }
       };
@@ -1200,19 +1271,111 @@
           byUrl.set(item.url, { id: Date.now() + idx, url: item.url, key: item.key, date: new Date().toLocaleString() });
         });
         localStorage.setItem('flixy_accounts', JSON.stringify([...byUrl.values()]));
-        try {
-          await fetch('/api/v1/accounts/bulk', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ accounts: parsed })
-          });
-        } catch {}
+        // POST /api/v1/accounts/bulk takes {urls, auth_key} (one shared key
+        // for all URLs) and caps at 200 URLs per request \u2014 chunk it,
+        // with live progress. No dashboard token (AUTH REMOVED by explicit
+        // user decision 2026-12-05). The auth_key here is the Firebase
+        // database secret, NOT the dashboard token.
+        const CHUNK = 200;
+        const authKey = parsed[0].key || '123';
+        let connected = 0, failed = 0;
+        for (let k = 0; k < parsed.length; k += CHUNK) {
+          const chunk = parsed.slice(k, k + CHUNK);
+          showToast(`Connecting DBs\u2026 ${Math.min(k + CHUNK, parsed.length)}/${parsed.length}`);
+          try {
+            const r = await fetch('/api/v1/accounts/bulk', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+              body: JSON.stringify({ urls: chunk.map(c => c.url), auth_key: authKey })
+            });
+            if (r.ok) connected += chunk.length;
+            else failed += chunk.length;
+          } catch { failed += chunk.length; }
+        }
         $('quick-connect-urls').value = '';
         await syncBrowserStateToServer(false);
-        showToast(`Connected ${parsed.length} Firebase DB(s) to API ✓`);
+        showToast(failed
+          ? `Connected ${connected}/${parsed.length} Firebase DB(s) \u2014 ${failed} failed, retry from Quick Connect`
+          : `Connected ${parsed.length} Firebase DB(s) to API \u2713`);
       });
 
+      // ---- Full endpoint reference (GET /api/v1/endpoints, no token) ----
+      // Auth column is "public" for every row: the dashboard token was
+      // removed by explicit user decision (2026-12-05) — no token needed.
+      const escHtml = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      const renderEndpoints = async () => {
+        const tbody = $('endpoints-tbody');
+        const statusEl = $('endpoints-status');
+        statusEl.textContent = 'Loading\u2026';
+        try {
+          const r = await fetch('/api/v1/endpoints', { headers: { Accept: 'application/json' } });
+          if (!r.ok) throw new Error('HTTP ' + r.status);
+          const data = await r.json();
+          const eps = Array.isArray(data.endpoints) ? data.endpoints : [];
+          statusEl.textContent = eps.length + ' endpoints';
+          if (!eps.length) {
+            tbody.innerHTML = '<tr><td colspan="5" style="color:var(--text-muted)">No endpoints returned.</td></tr>';
+            return;
+          }
+          tbody.innerHTML = '';
+          eps.forEach((ep, idx) => {
+            const params = Array.isArray(ep.params) ? ep.params : [];
+            const paramTxt = params.length
+              ? params.map(pr => escHtml(pr.name) + (pr.required ? ' *' : '') + (pr.type ? ' (' + escHtml(pr.type) + ')' : '')).join(', ')
+              : '\u2014';
+            const method = String(ep.method || 'GET').toUpperCase();
+            const badgeCls = method === 'GET' ? 'method-get' : 'method-post';
+            const tr = document.createElement('tr');
+            tr.innerHTML =
+              '<td><span class="method-badge ' + badgeCls + '">' + escHtml(method) + '</span></td>' +
+              '<td><code>' + escHtml(ep.path || '') + '</code>' + (ep.summary ? '<div style="font-size:11px;color:var(--text-muted)">' + escHtml(ep.summary) + '</div>' : '') + '</td>' +
+              '<td>public</td>' +
+              '<td style="font-size:12px">' + paramTxt + '</td>' +
+              '<td><button class="btn btn-emerald" data-try-idx="' + idx + '">\u25B6 Try it</button></td>';
+            tbody.appendChild(tr);
+            const resTr = document.createElement('tr');
+            resTr.id = 'ep-result-' + idx;
+            resTr.style.display = 'none';
+            resTr.innerHTML = '<td colspan="5"><div class="play-output" style="max-height:220px"></div></td>';
+            tbody.appendChild(resTr);
+          });
+          tbody.querySelectorAll('[data-try-idx]').forEach(btn => {
+            btn.addEventListener('click', async () => {
+              const idx = btn.getAttribute('data-try-idx');
+              const ep = eps[Number(idx)];
+              const row = $('ep-result-' + idx);
+              const out = row.querySelector('.play-output');
+              row.style.display = '';
+              out.textContent = '\u23F3 ' + (ep.method || 'GET') + ' ' + ep.path + ' \u2026';
+              const t0 = performance.now();
+              try {
+                const method = String(ep.method || 'GET').toUpperCase();
+                const init = { method, headers: { Accept: 'application/json' } };
+                if (method !== 'GET' && method !== 'HEAD') {
+                  const bodyTxt = window.prompt('Request JSON body for ' + method + ' ' + ep.path + ' (leave as {} for empty):', '{}');
+                  if (bodyTxt === null) { out.textContent = 'Cancelled.'; return; }
+                  init.headers['Content-Type'] = 'application/json';
+                  init.body = bodyTxt;
+                }
+                const r = await fetch(ep.path, init);
+                const ms = Math.round(performance.now() - t0);
+                const ctype = r.headers.get('content-type') || '';
+                const body = ctype.includes('application/json') ? JSON.stringify(await r.json(), null, 2) : await r.text();
+                out.textContent = '// HTTP ' + r.status + ' \u00B7 ' + ms + ' ms \u00B7 ' + method + ' ' + ep.path + '\n' + body;
+              } catch (err) {
+                out.textContent = '\u274C Request failed: ' + err.message;
+              }
+            });
+          });
+        } catch (err) {
+          statusEl.textContent = 'Could not load endpoints: ' + err.message;
+          tbody.innerHTML = '<tr><td colspan="5" style="color:var(--text-muted)">Could not load the endpoint list (' + escHtml(err.message) + '). Check the server is up, then press Reload Endpoints.</td></tr>';
+        }
+      };
+      $('btn-reload-endpoints').addEventListener('click', renderEndpoints);
+
       renderDynamicUrls();
+      renderEndpoints();
       syncBrowserStateToServer(false);
     })();
   </script>

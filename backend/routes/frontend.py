@@ -6,7 +6,7 @@ monolith: same routes, same order, same responses.
 
 from core.config import FRONTEND_DIR
 from core.config import _SAFE_FLAT_ASSETS
-from fastapi import FastAPI, HTTPException, Request, Depends, Header
+from fastapi import FastAPI, HTTPException, Request, Header
 from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
 from pathlib import Path
 import os

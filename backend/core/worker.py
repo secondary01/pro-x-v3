@@ -315,8 +315,8 @@ async def _firebase_worker_loop():
         await asyncio.sleep(interval)
 
 async def _start_firebase_worker():
-    if not os.getenv('DASHBOARD_TOKEN', '').strip():
-        log.error('security.dashboard_token_missing protected_routes_unavailable=true')
+    # Dashboard auth was removed (panel is public by the owner's choice),
+    # so there is no token to warn about here any more.
     if not os.getenv('PROX_CREDENTIAL_ENCRYPTION_KEY', '').strip():
         log.warning('security.encryption_key_generated_or_loaded_from_local_file=true')
     lock_path = os.getenv('WORKER_LOCK_PATH', '').strip() or str(Path(DB_PATH).with_suffix('.worker.lock'))

@@ -26,12 +26,18 @@ class ProductionV3RegressionTests(unittest.TestCase):
         self.assertEqual(r.headers.get("x-frame-options"), "DENY")
         self.assertEqual(r.headers.get("referrer-policy"), "no-referrer")
 
-        # Hardcoded "123" bypass must be rejected
-        self.assertEqual(self.client.get("/api/v3/performance?key=123").status_code, 401)
-        # Viewer token can GET, cannot POST
+        # AUTH REMOVED 2026-12-05 by explicit user decision: the panel + API are
+        # fully public now. No token is required anywhere; a wrong/legacy key
+        # (e.g. ?key=123) is simply ignored and the endpoint still answers 200.
+        self.assertEqual(self.client.get("/api/v3/performance?key=123").status_code, 200)
+        # No headers at all: still 200 (public)
+        self.assertEqual(self.client.get("/api/v3/performance").status_code, 200)
+        # A POST that used to require the admin token now works with no token.
+        self.assertEqual(self.client.post("/api/v3/maintenance/purge?days=30").status_code, 200)
+        # Tokens, if sent, are ignored (no 401/403 anywhere).
         self.assertEqual(self.client.get("/api/v3/performance", headers=self.viewer_hdr).status_code, 200)
-        self.assertEqual(self.client.post("/api/v3/maintenance/purge?days=30", headers=self.viewer_hdr).status_code, 403)
-        # Admin token succeeds
+        self.assertEqual(self.client.post("/api/v3/maintenance/purge?days=30", headers=self.viewer_hdr).status_code, 200)
+        # Admin token succeeds (as before, now just ignored)
         self.assertEqual(self.client.post("/api/v3/maintenance/purge?days=30", headers=self.admin_hdr).status_code, 200)
 
     def test_global_blocklist_and_delta_engine(self):

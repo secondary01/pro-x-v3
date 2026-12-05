@@ -5,7 +5,6 @@ monolith: same routes, same order, same responses.
 """
 
 from core import state
-from core.auth import require_dashboard_auth
 from core.config import APP_STARTED_AT
 from core.db import db_conn
 from core.helpers import _fetch_fleet_snapshot
@@ -22,7 +21,7 @@ from core.models import WebhookCreateRequest
 from core.telegram_send import _get_blocked_providers
 from core.telegram_send import _is_provider_blocked
 from datetime import datetime, timezone, timedelta
-from fastapi import FastAPI, HTTPException, Request, Depends, Header
+from fastapi import FastAPI, HTTPException, Request, Header
 from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
 from routes.call_forward import v3_send_call_forward
 import asyncio
@@ -36,14 +35,14 @@ from fastapi import APIRouter
 router = APIRouter()
 
 
-@router.get('/api/v3/scheduler/list', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/v3/scheduler/list')
 async def v3_list_scheduled():
     """List all scheduled commands."""
     with db_conn() as conn:
         rows = conn.execute('SELECT id,device_key,command_type,payload_json,run_at,status,result,created_at FROM scheduled_commands ORDER BY run_at ASC LIMIT 200').fetchall()
     return {'commands': [{'id': r[0], 'device_key': r[1], 'type': r[2], 'payload': json.loads(r[3]), 'run_at': r[4], 'status': r[5], 'result': r[6], 'created_at': r[7]} for r in rows]}
 
-@router.post('/api/v3/scheduler/add', dependencies=[Depends(require_dashboard_auth)])
+@router.post('/api/v3/scheduler/add')
 async def v3_schedule_command(req: ScheduleCommandRequest):
     """Schedule a command to run at a specific time."""
     cmd_id = str(uuid.uuid4())
@@ -58,7 +57,7 @@ async def v3_schedule_command(req: ScheduleCommandRequest):
     audit_event('v3_command_scheduled', f'id={cmd_id} device={req.device_key} type={req.command_type} at={req.run_at}')
     return {'id': cmd_id, 'status': 'scheduled'}
 
-@router.delete('/api/v3/scheduler/{cmd_id}', dependencies=[Depends(require_dashboard_auth)])
+@router.delete('/api/v3/scheduler/{cmd_id}')
 async def v3_cancel_scheduled(cmd_id: str):
     """Cancel a pending scheduled command."""
     with db_conn() as conn:
@@ -67,7 +66,7 @@ async def v3_cancel_scheduled(cmd_id: str):
         raise HTTPException(404, 'Command not found or already executed')
     return {'cancelled': True}
 
-@router.post('/api/v3/scheduler/run-due', dependencies=[Depends(require_dashboard_auth)])
+@router.post('/api/v3/scheduler/run-due')
 async def v3_run_due_commands():
     """Execute any scheduled commands that are now due — call this from a cron or manually."""
     now_iso = _now_iso()
@@ -91,7 +90,7 @@ async def v3_run_due_commands():
             executed.append({'id': cmd_id, 'result': 'error', 'error': str(e)})
     return {'executed': executed, 'count': len(executed)}
 
-@router.get('/api/v3/metrics/stream', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/v3/metrics/stream')
 async def v3_metrics_stream():
     """Server-Sent Events stream of live metrics — fires every 5 seconds."""
     from fastapi.responses import StreamingResponse as SR
@@ -112,7 +111,7 @@ async def v3_metrics_stream():
             await asyncio.sleep(5)
     return SR(gen(), media_type='text/event-stream', headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'})
 
-@router.get('/api/v3/favorites', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/v3/favorites')
 async def v3_list_favorites():
     """List favorited check results (high-value ACTIVE numbers)."""
     with db_conn() as conn:
@@ -122,7 +121,7 @@ async def v3_list_favorites():
             rows = []
     return {'favorites': [{'service': r[0], 'number': r[1], 'verdict': r[2], 'operator': r[3], 'is_registered': r[4], 'in_database': r[5], 'checked_at': r[6]} for r in rows], 'total': len(rows)}
 
-@router.get('/api/v3/checker/results/stream', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/v3/checker/results/stream')
 async def v3_check_results_stream(service: str='', verdict: str='', limit: int=200):
     """Stream check results as NDJSON for large exports."""
     from fastapi.responses import StreamingResponse as SR
@@ -144,7 +143,7 @@ async def v3_check_results_stream(service: str='', verdict: str='', limit: int=2
             yield (json.dumps({'service': row[0], 'number': row[1], 'verdict': row[2], 'operator': row[3], 'is_registered': row[4], 'in_database': row[5], 'checked_at': row[6]}) + '\n')
     return SR(gen(), media_type='application/x-ndjson', headers={'Content-Disposition': 'attachment; filename=check_results.ndjson'})
 
-@router.post('/api/v3/devices/batch-command', dependencies=[Depends(require_dashboard_auth)])
+@router.post('/api/v3/devices/batch-command')
 async def v3_batch_device_command(req: BatchDeviceCommand):
     """
     Dispatch any supported command to multiple devices.
@@ -179,7 +178,7 @@ async def v3_batch_device_command(req: BatchDeviceCommand):
     audit_event('v3_batch_command.immediate', f'type={req.command_type} count={len(keys)} sent={sent}')
     return {'mode': 'immediate', 'results': results, 'sent': sent, 'total': len(results)}
 
-@router.post('/api/v3/checker/recheck-empty', dependencies=[Depends(require_dashboard_auth)])
+@router.post('/api/v3/checker/recheck-empty')
 async def v3_recheck_empty_numbers(service: str, limit: int=50):
     """
     Queue a bulk recheck of all numbers that last returned EMPTY for a service.
@@ -205,7 +204,7 @@ async def v3_recheck_empty_numbers(service: str, limit: int=50):
     audit_event('v3_recheck_empty', f'service={service} numbers={len(numbers)} queued={queued}')
     return {'queued': len(numbers) if queued else 0, 'numbers': numbers[:20], 'total': len(numbers), 'service': service, 'dispatched': queued}
 
-@router.post('/api/v3/db/optimize', dependencies=[Depends(require_dashboard_auth)])
+@router.post('/api/v3/db/optimize')
 async def v3_db_optimize():
     """
     Create missing performance indexes + run ANALYZE + VACUUM.
@@ -236,13 +235,13 @@ async def v3_db_optimize():
     audit_event('v3_db_optimize', f'indexes={len(created)} errors={len(errors)}')
     return {'indexes_created_or_verified': created, 'errors': errors, 'ok': not errors}
 
-@router.get('/api/v3/providers/blocked', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/v3/providers/blocked')
 async def v3_list_blocked_providers():
     with db_conn() as conn:
         rows = conn.execute('SELECT sender_key, display_name, blocked_at FROM blocked_providers ORDER BY blocked_at DESC').fetchall()
     return {'blocked': [{'sender_key': r[0], 'sender': r[1], 'blocked_at': r[2]} for r in rows], 'total': len(rows)}
 
-@router.post('/api/v3/providers/blocked', dependencies=[Depends(require_dashboard_auth)])
+@router.post('/api/v3/providers/blocked')
 async def v3_block_provider(req: BlockProviderRequest):
     display = req.sender.strip()
     key = display.casefold()
@@ -255,7 +254,7 @@ async def v3_block_provider(req: BlockProviderRequest):
     audit_event('provider.block', f'sender={display}')
     return {'ok': True, 'sender': display, 'sender_key': key, 'blocked_at': now}
 
-@router.delete('/api/v3/providers/blocked/{sender}', dependencies=[Depends(require_dashboard_auth)])
+@router.delete('/api/v3/providers/blocked/{sender}')
 async def v3_unblock_provider(sender: str):
     key = sender.strip().casefold()
     with db_conn() as conn:
@@ -264,7 +263,7 @@ async def v3_unblock_provider(sender: str):
     audit_event('provider.unblock', f'sender={sender}')
     return {'ok': True, 'removed': cur.rowcount > 0, 'sender_key': key}
 
-@router.get('/api/v3/fleet/delta', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/v3/fleet/delta')
 async def v3_fleet_delta(since: int=0, limit: int=50, refresh: bool=False):
     t0 = time.monotonic()
     if refresh or time.monotonic() - state._DELTA_STATE['last_poll_ts'] > 3.0:
@@ -284,7 +283,7 @@ async def v3_fleet_delta(since: int=0, limit: int=50, refresh: bool=False):
     msgs = [m for s, m in sorted(state._DELTA_STATE['messages'].values(), key=lambda x: x[0], reverse=True) if s > since and (not _is_provider_blocked(m.get('sender', ''), blocked_set))][:max_msg]
     return {'ok': True, 'seq': state._DELTA_STATE['seq'], 'full': since == 0, 'devices': devs, 'messages': msgs, 'server_ms': round((time.monotonic() - t0) * 1000, 2)}
 
-@router.get('/api/v3/fleet/stream', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/v3/fleet/stream')
 async def v3_fleet_stream():
     if len(state._DELTA_STATE['subscribers']) >= 500:
         raise HTTPException(503, 'Too many concurrent live stream subscribers')
@@ -308,13 +307,13 @@ async def v3_fleet_stream():
             state._DELTA_STATE['subscribers'].discard(q)
     return StreamingResponse(_gen(), media_type='text/event-stream', headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'})
 
-@router.get('/api/v3/webhooks', dependencies=[Depends(require_dashboard_auth)])
+@router.get('/api/v3/webhooks')
 async def v3_list_webhooks():
     with db_conn() as conn:
         rows = conn.execute('SELECT id, name, url, otp_only, enabled, created_at FROM webhooks ORDER BY id DESC').fetchall()
     return {'webhooks': [{'id': r[0], 'name': r[1], 'url': r[2], 'otp_only': bool(r[3]), 'enabled': bool(r[4]), 'created_at': r[5]} for r in rows]}
 
-@router.post('/api/v3/webhooks', dependencies=[Depends(require_dashboard_auth)])
+@router.post('/api/v3/webhooks')
 async def v3_add_webhook(req: WebhookCreateRequest):
     u = req.url.strip()
     if not u.startswith(('https://', 'http://')):
@@ -325,7 +324,7 @@ async def v3_add_webhook(req: WebhookCreateRequest):
     audit_event('webhook.add', f'name={req.name}')
     return {'ok': True, 'name': req.name.strip(), 'url': u}
 
-@router.delete('/api/v3/webhooks/{wh_id}', dependencies=[Depends(require_dashboard_auth)])
+@router.delete('/api/v3/webhooks/{wh_id}')
 async def v3_delete_webhook(wh_id: int):
     with db_conn() as conn:
         cur = conn.execute('DELETE FROM webhooks WHERE id=?', (wh_id,))
