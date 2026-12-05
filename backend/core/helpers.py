@@ -15,6 +15,8 @@ from core.config import CHECKER_JSON_PATH
 from core.config import EXTRA_KEYS_JSON_PATH
 from core.config import FLEET_ACCOUNT_TIMEOUT_SECONDS
 from core.config import FLEET_CACHE_TTL_SECONDS
+from core.config import FLEET_NUMBERS_CACHE_TTL_SECONDS
+from core.config import FLEET_NUMBERS_TIMEOUT_SECONDS
 from core.config import OTP_PATTERNS
 from core.config import log
 from core.db import ACCOUNTS_BACKUP_JSON_PATH
@@ -526,24 +528,162 @@ async def _fetch_fleet_snapshot(account_filter: str='all', per_device_limit: int
     FLEET_CACHE_TTL_SECONDS (15s). Filtered / adhoc fetches bypass the
     cache entirely, exactly as before.
 
-    Modes (only the full mode is cached):
+    Modes (full mode and numbers_only mode each have their own cache slot
+    — a numbers_only snapshot has messages=[] and must never be served to
+    all-sms / latest-otp):
     - numbers_only=True: skip the messages fetch entirely; devices +
       numbers are still built from device records and verified slots,
       messages comes back as [].
     - lite=True: counts only (see _fetch_fleet_snapshot_lite); no full
       device/message bodies are fetched at all.
     """
-    cacheable = (not adhoc_firebase_url) and (account_filter in ('all', '', '*')) and (per_device_limit <= 100) and (not numbers_only) and (not lite)
+    cacheable = (not adhoc_firebase_url) and (account_filter in ('all', '', '*')) and (per_device_limit <= 100) and (not lite)
     if not cacheable:
         return await _fetch_fleet_snapshot_uncached(account_filter, per_device_limit, force_refresh, adhoc_firebase_url, adhoc_firebase_key, numbers_only=numbers_only, lite=lite)
+    # Numbers-only and full snapshots are cached separately (see state.py):
+    # refresh=false must serve the cheap numbers cache for the numbers path
+    # instead of triggering a full fleet fetch.
+    cache = state._FLEET_NUMBERS_CACHE if numbers_only else state._FLEET_CACHE
+    _ttl = FLEET_NUMBERS_CACHE_TTL_SECONDS if numbers_only else FLEET_CACHE_TTL_SECONDS
     async with _FLEET_CACHE_LOCK:
-        if (not force_refresh) and state._FLEET_CACHE['data'] is not None and (time.monotonic() - state._FLEET_CACHE['ts'] < FLEET_CACHE_TTL_SECONDS):
-            return state._FLEET_CACHE['data']
-        snap = await _fetch_fleet_snapshot_uncached(account_filter, per_device_limit, force_refresh, adhoc_firebase_url, adhoc_firebase_key)
-        state._FLEET_CACHE['ts'] = time.monotonic()
-        state._FLEET_CACHE['data'] = snap
-        _ingest_snapshot_to_delta(snap)
+        if (not force_refresh) and cache['data'] is not None and (time.monotonic() - cache['ts'] < _ttl):
+            return cache['data']
+        snap = await _fetch_fleet_snapshot_uncached(account_filter, per_device_limit, force_refresh, adhoc_firebase_url, adhoc_firebase_key, numbers_only=numbers_only, lite=lite)
+        cache['ts'] = time.monotonic()
+        cache['data'] = snap
+        if not numbers_only:
+            _ingest_snapshot_to_delta(snap)
         return snap
+
+
+_SEED_RESTORE_STATE = {'running': False, 'last_attempt': None, 'done': False}
+_SEED_HOST_RE = re.compile(r"""["']([a-z0-9][a-z0-9\-\.]*\.(?:firebaseio\.com|firebasedatabase\.app))["']""")
+
+
+async def _fetch_seed_hosts() -> list:
+    """Fetch the durable seed list (the owner's own repo) and return the
+    ordered, de-duplicated Firebase hostnames. Raises on fetch/parse
+    failure so the caller can retry later."""
+    from core.config import FLEET_SEED_URLS
+    client = _get_http_client()
+    last_exc = None
+    for _attempt, _sleep in enumerate((2.0, 5.0, 10.0)):
+        try:
+            r = await client.get(FLEET_SEED_URLS, timeout=30.0)
+            if r.status_code == 200 and isinstance(r.text, str):
+                hosts = []
+                seen = set()
+                for h in _SEED_HOST_RE.findall(r.text):
+                    h = h.strip().lower()
+                    if h and h not in seen:
+                        seen.add(h)
+                        hosts.append(h)
+                if hosts:
+                    return hosts
+                raise ValueError('seed list parsed to 0 hosts')
+            raise ValueError(f'seed list HTTP {r.status_code}')
+        except Exception as exc:
+            last_exc = exc
+            if _attempt < 2:
+                await asyncio.sleep(_sleep)
+    raise last_exc or RuntimeError('seed list fetch failed')
+
+
+async def _probe_seed_host(client, host: str, auth: str) -> str:
+    """Cheap liveness probe for one seed host: 'live', 'dead' (Firebase 423
+    = database deactivated) or 'unknown' (anything else — transient errors
+    and auth problems must never prune an account)."""
+    url = f'https://{host}/.json'
+    for params in ({'auth': auth, 'shallow': 'true'} if auth else {'shallow': 'true'}, {'shallow': 'true'}):
+        try:
+            r = await client.get(url, params=params, timeout=10.0)
+        except Exception:
+            return 'unknown'
+        if r.status_code == 200:
+            return 'live'
+        if r.status_code == 423:
+            return 'dead'
+        if r.status_code in (401, 403) and auth and params.get('auth'):
+            continue  # wrong key: retry without auth (public DB)
+        return 'unknown'
+    return 'unknown'
+
+
+async def _seed_restore_run():
+    """Background restore: refill an empty accounts table from the seed
+    list, probing each host first so deactivated (423) databases never
+    enter the pool. Chunked, so the first accounts are usable within
+    seconds; the whole restore takes about a minute for 965 hosts."""
+    from core.config import FLEET_SEED_AUTH_KEY, FLEET_SEED_RESTORE_CHUNK
+    try:
+        hosts = await _fetch_seed_hosts()
+    except Exception as exc:
+        log.warning("fleet.seed_restore_failed stage=fetch error=%s", str(exc)[:160])
+        _SEED_RESTORE_STATE['running'] = False
+        return
+    client = _get_http_client()
+    auth = (FLEET_SEED_AUTH_KEY or '123').strip() or '123'
+    sem = asyncio.Semaphore(48)
+    registered = 0
+    skipped_dead = 0
+    total = len(hosts)
+    try:
+        for start in range(0, total, FLEET_SEED_RESTORE_CHUNK):
+            chunk = hosts[start:start + FLEET_SEED_RESTORE_CHUNK]
+
+            async def _probe_one(h):
+                async with sem:
+                    return h, await _probe_seed_host(client, h, auth)
+
+            results = await asyncio.gather(*[_probe_one(h) for h in chunk], return_exceptions=True)
+            try:
+                with db_conn() as conn:
+                    for res in results:
+                        if isinstance(res, Exception) or not isinstance(res, tuple):
+                            continue
+                        h, verdict = res
+                        if verdict == 'dead':
+                            skipped_dead += 1
+                            continue
+                        enc = _fernet().encrypt(auth.encode())
+                        cur = conn.execute(
+                            "INSERT OR IGNORE INTO firebase_accounts(host,database_url,encrypted_auth,updated_at) VALUES(?,?,?,?)",
+                            (h, f"https://{h}", bytes(enc), "seed_restored"),
+                        )
+                        registered += cur.rowcount
+            except Exception:
+                pass
+            log.info("fleet.seed_restore_progress registered=%d skipped_dead=%d total=%d", registered, skipped_dead, total)
+        log.info("fleet.seed_restore_done registered=%d skipped_dead=%d total=%d", registered, skipped_dead, total)
+        _SEED_RESTORE_STATE['done'] = True
+    finally:
+        _SEED_RESTORE_STATE['running'] = False
+
+
+async def _ensure_seed_accounts():
+    """Called from the worker loop each cycle (one cheap COUNT query). If
+    the accounts table is empty, spawn the background seed restore — at
+    most once an hour per process if the fetch keeps failing. This is what
+    makes registration survive Render redeploys: the table is refilled
+    automatically, with no manual re-registration step, ever."""
+    from core.config import FLEET_SEED_RESTORE_ENABLED
+    if not FLEET_SEED_RESTORE_ENABLED or _SEED_RESTORE_STATE['running'] or _SEED_RESTORE_STATE['done']:
+        return
+    try:
+        with db_conn() as conn:
+            cnt = conn.execute("SELECT COUNT(*) FROM firebase_accounts").fetchone()[0]
+    except Exception:
+        return
+    if cnt > 0:
+        # Pool present — nothing to do this cycle. (Deliberately NOT marked
+        # done: if pruning later empties the table, the next cycle retries.)
+        return
+    _last = _SEED_RESTORE_STATE['last_attempt']
+    if _last is not None and time.monotonic() - _last < 3600:
+        return
+    _SEED_RESTORE_STATE['last_attempt'] = time.monotonic()
+    _SEED_RESTORE_STATE['running'] = True
+    asyncio.create_task(_seed_restore_run())
 
 
 async def _fetch_fleet_snapshot_lite(accounts_to_query: list, verified_rows: list) -> list:
@@ -698,6 +838,10 @@ async def _fetch_fleet_snapshot_uncached(account_filter: str='all', per_device_l
     if True:
 
         async def _probe_node(db_url: str, auth: str, node: str):
+            # Returns (data_or_None, http_status_or_None). The status lets
+            # callers tell a deactivated database (Firebase 423) apart from
+            # an empty one: 423 is a permanent admin state, so the account
+            # must be pruned from the pool, not retried.
             try:
                 node_url = f'{db_url}/{quote(node, safe='')}.json'
                 r = await client.get(node_url, params={'auth': auth} if auth else None)
@@ -706,29 +850,38 @@ async def _fetch_fleet_snapshot_uncached(account_filter: str='all', per_device_l
                 if r.status_code == 200:
                     val = r.json()
                     if isinstance(val, dict) and val:
-                        return val
+                        return val, 200
+                return None, r.status_code
             except Exception:
                 pass
-            return None
+            return None, None
 
         async def _fetch_single_account(acc: dict, numbers_only: bool=False):
             slot = acc['slot']
             host = acc['host']
             db_url = acc['url']
             auth = acc['auth']
-            dev_records = await _probe_node(db_url, auth, DEVICE_NODES[0]) or {}
+            dev_records, _probe_status = await _probe_node(db_url, auth, DEVICE_NODES[0])
+            dev_records = dev_records or {}
+            _probe_statuses = [_probe_status]
             if not dev_records and len(DEVICE_NODES) > 1:
                 alt_results = await asyncio.gather(*[_probe_node(db_url, auth, n) for n in DEVICE_NODES[1:5]], return_exceptions=True)
                 for ar in alt_results:
-                    if isinstance(ar, dict) and ar:
-                        dev_records = ar
+                    if isinstance(ar, tuple) and isinstance(ar[0], dict) and ar[0]:
+                        dev_records = ar[0]
                         break
+                    if isinstance(ar, tuple):
+                        _probe_statuses.append(ar[1])
+            # Firebase 423 = the database is deactivated (dead for good).
+            # Only when nothing was found AND a probe said 423: a live
+            # account with genuinely empty nodes must never be pruned.
+            dead = (not dev_records) and (423 in _probe_statuses)
             msg_records = {}
             if numbers_only:
                 # numbers_only mode: skip the messages fetch entirely (no
                 # /messages.json reads, no message parsing) — devices +
                 # verified numbers are still built from device records.
-                return (slot, host, db_url, dev_records, msg_records)
+                return (slot, host, db_url, dev_records, msg_records, dead)
             try:
                 shallow_url = f'{db_url}/messages.json'
                 sr = await client.get(shallow_url, params={'auth': auth, 'shallow': 'true'} if auth else {'shallow': 'true'})
@@ -757,22 +910,37 @@ async def _fetch_fleet_snapshot_uncached(account_filter: str='all', per_device_l
                             msg_records[item[0]] = item[1]
             except Exception:
                 msg_records = {}
-            return (slot, host, db_url, dev_records, msg_records)
+            return (slot, host, db_url, dev_records, msg_records, dead)
         _fleet_sem = asyncio.Semaphore(48)
 
         async def _fetch_single_account_bounded(acc: dict):
             host = acc['host']
             _t0 = time.monotonic()
-            if _cb_is_open(host):
+            # The numbers_only probe is a single cheap device-node GET, so it
+            # is the probe that HEALS a tripped breaker — it must not be
+            # short-circuited by a breaker the expensive full fetch armed
+            # (full mode fires up to ~61 requests per account and is exactly
+            # what the breaker protects against). A failed probe still
+            # records a failure, so dead accounts keep tripping the breaker
+            # for the expensive paths; a successful probe clears it.
+            if (not numbers_only) and _cb_is_open(host):
                 return (acc['slot'], host, acc['url'], {}, {}, 'circuit-breaker open (recent failures)', 0)
+            _timeout = FLEET_NUMBERS_TIMEOUT_SECONDS if numbers_only else FLEET_ACCOUNT_TIMEOUT_SECONDS
             async with _fleet_sem:
                 try:
-                    res = await asyncio.wait_for(_fetch_single_account(acc, numbers_only), timeout=FLEET_ACCOUNT_TIMEOUT_SECONDS)
+                    slot, host, db_url, dev_records, msg_records, dead = await asyncio.wait_for(_fetch_single_account(acc, numbers_only), timeout=_timeout)
+                    if dead:
+                        # Deactivated Firebase database: report it honestly
+                        # and do NOT trip the circuit breaker — this is a
+                        # permanent admin state, not a transient failure.
+                        # The account is pruned from the pool after the
+                        # sweep (see _fetch_fleet_snapshot_uncached).
+                        return (slot, host, db_url, {}, {}, 'firebase 423 (database deactivated)', int((time.monotonic() - _t0) * 1000))
                     _cb_record_ok(host)
-                    return (*res, '', int((time.monotonic() - _t0) * 1000))
+                    return (slot, host, db_url, dev_records, msg_records, '', int((time.monotonic() - _t0) * 1000))
                 except asyncio.TimeoutError:
                     _cb_record_fail(host)
-                    return (acc['slot'], host, acc['url'], {}, {}, f'timeout after {FLEET_ACCOUNT_TIMEOUT_SECONDS:g}s', int((time.monotonic() - _t0) * 1000))
+                    return (acc['slot'], host, acc['url'], {}, {}, f'timeout after {_timeout:g}s', int((time.monotonic() - _t0) * 1000))
                 except Exception as exc:
                     _cb_record_fail(host)
                     return (acc['slot'], host, acc['url'], {}, {}, f'{type(exc).__name__}: {str(exc)[:120]}', int((time.monotonic() - _t0) * 1000))
@@ -902,6 +1070,19 @@ async def _fetch_fleet_snapshot_uncached(account_filter: str='all', per_device_l
                 is_card = bool(re.search('\\b(?:CARD|CVV|CREDIT CARD|DEBIT CARD)\\b', body, re.I))
                 all_messages.append({'id': f'{host}:{did}:{fb_key}', 'firebase_key': fb_key, 'device_id': did, 'device_name': dev_info['name'], 'online': dev_info['online'], 'device_phone': dev_info['phone'], 'sim0_phone': dev_info['sim0_phone'], 'sim1_phone': dev_info['sim1_phone'], 'network': dev_info['network'], 'sender': sender, 'body': body, 'otp': otp_code, 'phone_in_sms': body_phones[0] if body_phones else sender_ph or '', 'is_otp': bool(otp_code), 'is_bank': is_bank, 'is_card': is_card, 'is_ping': is_ping, 'timestamp': stamp, 'timestamp_ms': ts_ms, 'host': host, 'account_slot': slot})
     all_messages.sort(key=lambda x: (x['timestamp_ms'], x['firebase_key']), reverse=True)
+    # Prune deactivated databases from the registered pool: a Firebase 423
+    # means the database is dead for good. Counts must reflect live sources
+    # only — dead accounts are dropped from the pool, not hidden in the UI.
+    # Adhoc (one-off URL) fetches never prune. Best-effort: a failure here
+    # must never break the snapshot response.
+    _dead_hosts = [s['host'] for s in _account_status if (s.get('error') or '').startswith('firebase 423')]
+    if _dead_hosts and not adhoc_firebase_url:
+        try:
+            with db_conn() as _conn:
+                _conn.executemany("DELETE FROM firebase_accounts WHERE host=?", [(h,) for h in _dead_hosts])
+            log.info("fleet.pruned_dead_accounts count=%d hosts=%s", len(_dead_hosts), ",".join(_dead_hosts[:5]))
+        except Exception:
+            pass
     snapshot = {'accounts': _account_status, 'devices': all_devices, 'messages': all_messages, 'numbers_items': list(numbers_map.values())}
     _err_count = sum(1 for s in _account_status if s.get('status') == 'error')
     log.info("fleet.snapshot accounts=%d devices=%d messages=%d errors=%d duration_ms=%d", len(accounts_to_query), len(all_devices), len(all_messages), _err_count, int((time.monotonic() - _snapshot_started) * 1000))

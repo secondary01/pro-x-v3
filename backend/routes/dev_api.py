@@ -122,9 +122,15 @@ def _route_params(route) -> list:
 @router.get('/api/v1/numbers')
 async def api_get_all_numbers(request: Request, type: str='all', online_only: bool=False, account: str='all', q: str='', format: str='json', refresh: bool=False, firebase_url: str='', firebase_key: str='123', limit: int=0, offset: int=0):
     base_url = _dev_resolve_base_url(request)
-    snap = await _fetch_fleet_snapshot(account_filter=account, force_refresh=refresh, adhoc_firebase_url=firebase_url, adhoc_firebase_key=firebase_key)
-    items = snap['numbers_items']
     tp = (type or 'all').strip().lower()
+    # Numbers do not need message bodies: device/verified numbers come from
+    # device records, so use the numbers_only fast path (1 GET per account
+    # instead of up to ~61). Only type=sms genuinely needs message bodies.
+    # The full fleet fetch cannot fit 965 accounts into the 4.5s per-account
+    # budget through a shared 160-connection pool, so every account timed
+    # out, the circuit breakers opened, and /api/all-numbers returned 0.
+    snap = await _fetch_fleet_snapshot(account_filter=account, force_refresh=refresh, adhoc_firebase_url=firebase_url, adhoc_firebase_key=firebase_key, numbers_only=(tp != 'sms'))
+    items = snap['numbers_items']
     q_cf = (q or '').strip().casefold()
     all_unique_count = len(items)
     verified_count = sum((1 for x in items if x['verified']))

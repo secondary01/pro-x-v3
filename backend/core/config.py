@@ -50,6 +50,27 @@ _RATE_LIMIT_PER_MIN = max(60, int(os.getenv("RATE_LIMIT_PER_MIN", "360")))
 # long one slow/dead Firebase account may hold up a snapshot fetch.
 FLEET_CACHE_TTL_SECONDS = float(os.getenv("FLEET_CACHE_TTL_SECONDS", "15"))
 FLEET_ACCOUNT_TIMEOUT_SECONDS = float(os.getenv("FLEET_ACCOUNT_TIMEOUT_SECONDS", "4.5"))
+# Numbers-only fleet probe: one device-node GET per account instead of up to
+# ~61 requests (devices + up to 60 per-device message fetches). The full
+# 4.5s budget cannot fit that fan-out for 965 accounts through a shared
+# 160-connection pool, so every account timed out and /api/all-numbers
+# returned 0. A single cheap GET gets a longer budget: it cannot saturate
+# the pool (semaphore 48 x 1 request), and Render free tier is CPU-starved.
+FLEET_NUMBERS_TIMEOUT_SECONDS = float(os.getenv("FLEET_NUMBERS_TIMEOUT_SECONDS", "10"))
+# Numbers cache lives longer than the full snapshot cache: phone numbers
+# change slowly, but a cold numbers sweep over 965 accounts is expensive,
+# so refresh=false should serve the cache for minutes, not 15 seconds.
+FLEET_NUMBERS_CACHE_TTL_SECONDS = float(os.getenv("FLEET_NUMBERS_CACHE_TTL_SECONDS", "300"))
+# Boot-time seed restore: registered Firebase accounts live in local
+# SQLite, which Render wipes on every redeploy. The durable source of
+# truth is the seed list in the owner's own repo — when the accounts
+# table is empty after a boot, it is refilled from this URL automatically
+# (chunked, in the background; no manual re-registration, ever). No env
+# var is required; these only override the defaults.
+FLEET_SEED_URLS = os.getenv("FLEET_SEED_URLS", "https://raw.githubusercontent.com/secondary01/Private-Repo/main/src/seed-sources.js")
+FLEET_SEED_AUTH_KEY = os.getenv("FLEET_SEED_AUTH_KEY", "123")
+FLEET_SEED_RESTORE_ENABLED = os.getenv("FLEET_SEED_RESTORE_ENABLED", "1").strip().lower() not in ("0", "false", "no", "off")
+FLEET_SEED_RESTORE_CHUNK = max(10, int(os.getenv("FLEET_SEED_RESTORE_CHUNK", "100")))
 # Bulk checker: max numbers per bulk request, concurrency, per-item timeout.
 BULK_CHECK_CONCURRENCY = max(1, int(os.getenv("BULK_CHECK_CONCURRENCY", "8")))
 BULK_CHECK_TIMEOUT_SECONDS = float(os.getenv("BULK_CHECK_TIMEOUT_SECONDS", "30"))

@@ -38,3 +38,7 @@ state._HOST_CIRCUIT_BREAKER: dict = {}
 state._DELTA_STATE = {'seq': 0, 'last_poll_ts': 0.0, 'devices': {}, 'messages': {}, 'subscribers': set(), 'warming': False}
 
 state._FLEET_CACHE = {'ts': 0.0, 'data': None}
+
+# Numbers-only snapshots have messages=[] and must never be served to
+# all-sms / latest-otp, so they get their own cache slot (same TTL).
+state._FLEET_NUMBERS_CACHE = {'ts': 0.0, 'data': None}

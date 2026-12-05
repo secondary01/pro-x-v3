@@ -16,6 +16,7 @@ from core.facade import backend as _backend_facade
 from core.helpers import _cb_is_open
 from core.helpers import _cb_record_fail
 from core.helpers import _cb_record_ok
+from core.helpers import _ensure_seed_accounts
 from core.helpers import _fernet
 from core.helpers import _get_http_client
 from core.helpers import _persist_verified_number
@@ -235,6 +236,17 @@ async def _firebase_poll_once():
                     _cb_record_fail(host)
                     log.warning("firebase.index_timeout host=%s timeout_s=%s", host, FIREBASE_POLL_ACCOUNT_TIMEOUT_SECONDS)
                     return
+                if index_response.status_code == 423:
+                    # Deactivated Firebase database: dead for good. Drop it
+                    # from the registered pool so counts stay real — do not
+                    # burn a breaker slot on a permanent state.
+                    try:
+                        with db_conn() as _conn:
+                            _conn.execute("DELETE FROM firebase_accounts WHERE host=?", (host,))
+                        log.info("firebase.account_pruned_dead host=%s status=423", host)
+                    except Exception:
+                        pass
+                    return
                 if index_response.status_code != 200:
                     _cb_record_fail(host)
                     log.warning("firebase.index_failed host=%s status=%s", host, index_response.status_code)
@@ -289,6 +301,9 @@ async def _firebase_worker_loop():
     log.info("firebase.worker_loop_started interval=%s", interval)
     while True:
         try:
+            # Refill an empty accounts table from the seed list (automatic
+            # after a redeploy wipes SQLite) — cheap no-op once accounts exist.
+            await _ensure_seed_accounts()
             await _firebase_poll_once()
             try:
                 await v3_run_due_commands()
